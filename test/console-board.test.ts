@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PeerInfo } from '../src/api.js'
+import { SETTINGS_DATASET } from '../src/master-plugins.js'
+import { PLAN_DATASET } from '../src/plan.js'
+import { RESOURCES_DATASET } from '../src/resources-dataset.js'
+import { PLUGIN_CONFIG_DATASET, SHARED_PLUGINS_DATASET } from '../src/shared-config.js'
 import {
   attention,
   consoleRoleNotice,
   installedPlugins,
+  keptInStep,
   masterPluginProblems,
   offersMaster,
   pluginChoices,
@@ -290,6 +295,34 @@ describe('the console board', () => {
     const [, online, offline] = serverColumns(status({ peers: [port, stbd] }))
     expect(online && stateText(online, now)).toBe('Online, answered 15 s ago')
     expect(offline && stateText(offline, now)).toBe('Offline, last answered 10 min ago')
+  })
+
+  it('names the datasets kept in step, its own first, then each by the plugin that keeps it', () => {
+    const own = [
+      RESOURCES_DATASET,
+      PLUGIN_CONFIG_DATASET,
+      SHARED_PLUGINS_DATASET,
+      SETTINGS_DATASET,
+      PLAN_DATASET
+    ]
+    const installed = [{ id: 'signalk-charts', name: 'Charts', enabled: true }]
+    const labels = keptInStep(
+      ['signalk-charts/enc', 'signalk-charts/charts', 'other-plugin/notes', 'bare', ...own],
+      installed
+    )
+    expect(labels.slice(0, own.length).map((l) => [l.name, l.detail])).toEqual([
+      ["Each server's settings", undefined],
+      ['The plugins that run on the master only', undefined],
+      ['The plugins with the same settings on every server', undefined],
+      ['The settings of those plugins', undefined],
+      ['Routes, waypoints, regions and notes', undefined]
+    ])
+    expect(labels.slice(own.length).map((l) => [l.name, l.detail])).toEqual([
+      ['bare', undefined],
+      ['Charts', 'charts'],
+      ['Charts', 'enc'],
+      ['other-plugin', 'notes']
+    ])
   })
 
   it('reads the installed plugins and whether they run', () => {

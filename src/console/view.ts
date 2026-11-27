@@ -236,6 +236,43 @@ export function pluginName(id: string, installed: InstalledPlugin[]): string {
   return installed.find((p) => p.id === id)?.name ?? id
 }
 
+const OWN_DATASETS: Readonly<Record<string, string>> = {
+  'signalk-multihelm/plan': "Each server's settings",
+  'signalk-multihelm/master': "The boat's choice of master",
+  'signalk-multihelm/settings': 'The plugins that run on the master only',
+  'signalk-multihelm/shared-plugins': 'The plugins with the same settings on every server',
+  'signalk-multihelm/plugin-config': 'The settings of those plugins',
+  'signalk-multihelm/placement': 'The servers chosen to run a plugin',
+  'signalk-multihelm/resources': 'Routes, waypoints, regions and notes'
+}
+
+export interface DatasetLabel {
+  id: string
+  name: string
+  /** The dataset's own name, under the plugin that registered it. */
+  detail?: string
+}
+
+/** The datasets kept in step, by name: Multihelm's own as the console lists them, then the plugins'. */
+export function keptInStep(ids: string[], installed: InstalledPlugin[]): DatasetLabel[] {
+  const own = ids
+    .filter((id) => OWN_DATASETS[id] !== undefined)
+    .map((id) => ({ id, name: OWN_DATASETS[id] ?? id }))
+    .sort(
+      (a, b) => Object.keys(OWN_DATASETS).indexOf(a.id) - Object.keys(OWN_DATASETS).indexOf(b.id)
+    )
+  const others = ids
+    .filter((id) => OWN_DATASETS[id] === undefined)
+    .map((id): DatasetLabel => {
+      const slash = id.indexOf('/')
+      return slash <= 0
+        ? { id, name: id }
+        : { id, name: pluginName(id.slice(0, slash), installed), detail: id.slice(slash + 1) }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  return [...own, ...others]
+}
+
 /**
  * The plugins that run on the master only, as they stand on this server
  * while it is the master: those it lacks or has not started yet.
