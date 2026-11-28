@@ -42,6 +42,7 @@ import { ROUTE_PREFIX, openStream } from './peer-client.js'
 import { registerRoutes } from './routes.js'
 import type { OwnAccessState } from './status.js'
 import { hasResourcesApi, resourceOfPath, resourcesDataset } from './resources-dataset.js'
+import { AppOrders, OwnAppStore, installedVersion } from './app-orders.js'
 import { AppsOverview, LocalApps } from './installed-apps.js'
 import { OwnServerAccess } from './own-access.js'
 import { BoatMaster, masterOnStart, type MasterChoice } from './boat-master.js'
@@ -121,6 +122,7 @@ type Host = ServerAPI & {
     version?: string
     getExternalPort?: () => number
     baseDeltaEditor?: { deltas?: unknown }
+    configPath?: string
     settings?: {
       ssl?: boolean
       port?: number
@@ -173,6 +175,7 @@ export default function (app: ServerAPI): Plugin {
   let selfRestart: ReturnType<typeof setTimeout> | null = null
   let runs = 0
   let apps: { local: LocalApps; overview: AppsOverview } | null = null
+  let appOrders: AppOrders | null = null
 
   function localVesselSettings(): VesselSettings | null {
     const deltas = host.config?.baseDeltaEditor?.deltas
@@ -627,6 +630,30 @@ export default function (app: ServerAPI): Plugin {
           }
         })
       }
+      const appStore = new OwnAppStore({
+        token: () => access.token(),
+        ownUrl,
+        installedVersion: (name) => installedVersion(host.config?.configPath, name)
+      })
+      const orders = new AppOrders({
+        serverId: mh.serverId,
+        dir: path.join(app.getDataDirPath(), 'app-orders'),
+        changed: () => {
+          ordersHandle.changed()
+        },
+        carryOut: (order) => appStore.carryOut(order),
+        holds: (order) => appStore.holds(order),
+        error: (msg) => {
+          app.error(msg)
+        }
+      })
+      const ordersHandle = mh.registerDataset(orders.dataset)
+      appOrders = orders
+      orders.start().catch((error: unknown) => {
+        app.error(
+          `Multihelm: app orders: ${error instanceof Error ? error.message : String(error)}`
+        )
+      })
       const masterPlugins = new MasterOnlyPlugins({
         ids: () => pluginList.ids(),
         wanted: () => masterPluginsWanted(mh),
@@ -881,6 +908,8 @@ export default function (app: ServerAPI): Plugin {
         clearInterval(placementTimer)
         placedPlugins.stop()
         placementHandle.unregister()
+        orders.stop()
+        ordersHandle.unregister()
         planHandle.unregister()
         masterHandle.unregister()
         stopRoleAutopilot()
@@ -910,6 +939,7 @@ export default function (app: ServerAPI): Plugin {
       stopFollowing = null
       ownAccess = null
       apps = null
+      appOrders = null
       masterPluginList = null
       sharedPlugins = null
       pluginPlacement = null
@@ -943,7 +973,8 @@ export default function (app: ServerAPI): Plugin {
         () => dataSharer,
         () => apps,
         () => planControl,
-        () => pluginPlacement
+        () => pluginPlacement,
+        () => appOrders
       )
     }
   }

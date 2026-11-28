@@ -23,6 +23,7 @@ import { MASTER_ROUTE, type MasterProxy } from './master-proxy.js'
 import type { Multihelm } from './multihelm.js'
 import type { HelloFrom } from './peer-client.js'
 import { parsePlacement, type PluginPlacement } from './placement.js'
+import { ORDERS_DATASET, parseOrder, type AppOrders } from './app-orders.js'
 import { isChoosableId, MASTER_DATASET } from './boat-master.js'
 import { isServerPlan, type PlanControl } from './plan.js'
 import type { SharedPluginConfig } from './shared-config.js'
@@ -90,7 +91,8 @@ export function registerRoutes(
   dataSharer: () => DataSharer | null = () => null,
   apps: () => { local: LocalApps; overview: AppsOverview } | null = () => null,
   boatPlan: () => PlanControl | null = () => null,
-  placement: () => PluginPlacement | null = () => null
+  placement: () => PluginPlacement | null = () => null,
+  appOrders: () => AppOrders | null = () => null
 ): void {
   const scoped = (router as RouterWithAccess).access
   const available = typeof scoped === 'function'
@@ -236,6 +238,9 @@ export function registerRoutes(
       controlAccess: mh ? controlAccess() : null,
       plan: mh ? (boatPlan()?.plan.servers() ?? {}) : {},
       placement: mh ? (placement()?.get() ?? {}) : {},
+      appOrders: mh
+        ? (appOrders()?.get() ?? { orders: {}, results: {} })
+        : { orders: {}, results: {} },
       masterChoice: mh ? (boatPlan()?.master.choice() ?? null) : null,
       followsChoice: mh
         ? [
@@ -246,7 +251,8 @@ export function registerRoutes(
               .filter((s) => s.followsChoice === true)
               .map((s) => s.id)
           ]
-        : []
+        : [],
+      takesAppOrders: mh ? [mh.serverId, ...mh.peersWithDataset(ORDERS_DATASET)] : []
     }
     res.json(status)
   })
@@ -316,6 +322,27 @@ export function registerRoutes(
   putPluginList('/shared-plugins', () => {
     const shared = sharedPlugins()
     return shared ? { list: shared.list, added: (ids) => shared.config.seed(ids) } : null
+  })
+
+  router.post('/app-orders', async (req: Request, res: Response) => {
+    const target = appOrders()
+    if (!target) {
+      res.status(503).json({ error: 'Multihelm is not running' })
+      return
+    }
+    const order = parseOrder({ ...(req.body as object | undefined), at: Date.now() })
+    if (!order) {
+      res.status(400).json({
+        error:
+          'an order names a server and an action: install with a package name and version, remove with a package name, or restart'
+      })
+      return
+    }
+    try {
+      res.json({ id: await target.add(order) })
+    } catch (error) {
+      res.status(500).json({ error: errorText(error) })
+    }
   })
 
   router.put('/placement', async (req: Request, res: Response) => {
