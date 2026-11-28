@@ -13,11 +13,15 @@ import {
   shownAfterSave,
   stateText,
   whoDoesWhat,
+  orderLines,
+  orderedApps,
+  serverAppChoices,
   CHARTS_PACKAGE,
   type Saved,
   type ServerColumn,
   type TaskRow
 } from '../src/console/view.js'
+import type { OrdersState } from '../src/app-orders.js'
 import type { InstalledApp } from '../src/installed-apps.js'
 import type { Placement } from '../src/placement.js'
 import { planSettings, type ServerPlan } from '../src/plan.js'
@@ -452,5 +456,76 @@ describe('who does what on the boat', () => {
       'Not known'
     ])
     expect(texts(whoDoesWhat([column('salon')], undefined, null)).charts).toEqual(['Not known'])
+  })
+})
+
+describe('the apps on one server', () => {
+  const column = (id: string, state: ServerColumn['state'] = 'online'): ServerColumn => ({
+    id,
+    name: id,
+    here: false,
+    master: false,
+    chosen: false,
+    choosable: true,
+    state,
+    versions: '',
+    oneWay: false
+  })
+  const app = (name: string, version: string): InstalledApp => ({
+    name,
+    version,
+    title: name,
+    plugin: true,
+    webapp: false,
+    enabled: true
+  })
+
+  it('offers what the others have that it lacks or has older, newest version first', () => {
+    const columns = [column('salon'), column('port'), column('stbd')]
+    const apps = new Map([
+      ['salon', [app('flags', '1.2.0'), app('tracks', '2.0.0')]],
+      ['port', [app('tracks', '2.1.0'), app('buddy', '0.3.0'), app('flags', '1.0.0')]],
+      ['stbd', [app('buddy', '0.4.0')]]
+    ])
+    expect(serverAppChoices(columns[0] as ServerColumn, columns, apps)).toEqual({
+      installed: [app('flags', '1.2.0'), app('tracks', '2.0.0')],
+      offered: [
+        { name: 'buddy', title: 'buddy', version: '0.4.0', from: 'port 0.3.0, stbd 0.4.0' },
+        { name: 'tracks', title: 'tracks', version: '2.1.0', here: '2.0.0', from: 'port 2.1.0' }
+      ]
+    })
+    expect(serverAppChoices(column('new'), columns, apps)).toBeNull()
+    expect(serverAppChoices(columns[0] as ServerColumn, columns, null)).toBeNull()
+  })
+
+  it('says how each order for the server went, newest first', () => {
+    const state: OrdersState = {
+      orders: {
+        a: { server: 'port', action: 'install', name: 'flags', version: '1.2.0', at: 1 },
+        b: { server: 'port', action: 'remove', name: 'buddy', at: 2 },
+        c: { server: 'port', action: 'restart', at: 3 },
+        d: { server: 'port', action: 'install', name: 'tracks', version: '2.0.0', at: 4 },
+        e: { server: 'salon', action: 'restart', at: 5 },
+        f: { server: 'port', action: 'remove', name: 'old', at: 6 }
+      },
+      results: {
+        a: { server: 'port', state: 'done', at: 10 },
+        b: { server: 'port', state: 'failed', error: 'npm says no', at: 11 },
+        c: { server: 'port', state: 'done', at: 12 },
+        d: { server: 'port', state: 'done', at: 13 },
+        f: { server: 'port', state: 'running', at: 14 }
+      }
+    }
+    expect(orderLines(column('port'), state).map((l) => [l.id, l.text, l.state, l.tone])).toEqual([
+      ['f', 'Remove old', 'Under way', 'info'],
+      ['d', 'Install tracks 2.0.0', 'Done; restart Signal K there to load it', 'success'],
+      ['c', 'Restart Signal K', 'Done', 'success'],
+      ['b', 'Remove buddy', 'Failed: npm says no', 'danger'],
+      ['a', 'Install flags 1.2.0', 'Done', 'success']
+    ])
+    expect([...orderedApps(column('port'), state)]).toEqual(['tracks', 'old'])
+    expect(orderLines(column('salon', 'offline'), state)[0]?.state).toBe(
+      'Waits until salon answers again'
+    )
   })
 })

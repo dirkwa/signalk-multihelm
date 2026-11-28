@@ -258,6 +258,21 @@ plugin is on go between the servers. A server lists its own apps with the
 same admin access as the vessel settings (see below), and a server with an
 older Multihelm is shown as such.
 
+### Apps on any server
+
+**Apps** on a server's card lists what that server has, offers what the
+other servers have that it lacks or has in an older version, and restarts
+Signal K there. **Install**, **Remove** and **Restart Signal K** are orders
+for that server: they go to every server like the boat plan, and only the
+server they are for carries them out, through its own App Store with
+Multihelm's own admin access there, while it is off too, as soon as it is
+back. A restart ordered while a server is off is dropped after ten minutes,
+an install or removal after a week. The sheet shows how each order went, and
+reminds you to restart a server once an install or removal there is done.
+Only packages the App Store offers can be installed, and Multihelm itself is
+not offered for removal. An admin on any paired server can order apps on all
+of them, as with the boat plan.
+
 ## Data only one server sees
 
 A server can have a source of its own that the others do not see, such as

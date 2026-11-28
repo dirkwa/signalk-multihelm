@@ -14,7 +14,7 @@ import {
 const APPS_POLL_MS = 60_000
 
 /** Each server's apps by id, from the apps report; older reports carry none. */
-function useServerApps(): { apps: ServerAppsById | null; error: string | null } {
+export function useServerApps(): { apps: ServerAppsById | null; error: string | null } {
   const [apps, setApps] = useState<ServerAppsById | null>(null)
   const [error, setError] = useState<string | null>(null)
   const loads = useRef(0)
@@ -45,13 +45,15 @@ function useServerApps(): { apps: ServerAppsById | null; error: string | null } 
 interface Props {
   columns: ServerColumn[]
   plan: Record<string, ServerPlan> | undefined
+  apps: ServerAppsById | null
+  /** Why the apps could not be read, when they could not. */
+  error: string | null
   /** Opens a server's settings. */
   edit: (column: ServerColumn) => void
 }
 
 /** For the autopilot, the course, alarms, history and charts: what each server does. */
-export function WhoDoesWhat({ columns, plan, edit }: Props) {
-  const { apps, error } = useServerApps()
+export function WhoDoesWhat({ columns, plan, apps, error, edit }: Props) {
   const rows = whoDoesWhat(columns, plan, apps)
   const cell = (column: ServerColumn, c: TaskCell) => {
     switch (c.change) {
