@@ -540,3 +540,11 @@ span.task-cell {
   color: var(--muted);
   cursor: default;
 }
+
+.tone-text-success {
+  color: var(--success);
+}
+
+.tone-text-danger {
+  color: var(--danger);
+}

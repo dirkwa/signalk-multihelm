@@ -1,12 +1,15 @@
 import {
   accessRequestsUrl,
   ago,
+  compareVersions,
+  newestVersion,
   peerName,
   roleNotice,
   versionText,
   type Notice
 } from '../configpanel/view.js'
 import { ConfigSchema } from '../config.js'
+import type { AppOrder, OrdersState } from '../app-orders.js'
 import type { InstalledApp } from '../installed-apps.js'
 import type { Placement } from '../placement.js'
 import type { PlanSettings, ServerPlan } from '../plan.js'
@@ -514,4 +517,144 @@ function chartsCell(
           ? "Its own, and the master's without a copy"
           : 'Its own only'
   return { text, change: 'charts' }
+}
+
+/** Multihelm is not offered for removal: a server without it would no longer hear the console. */
+export const OWN_PACKAGE = 'signalk-multihelm'
+
+export interface OfferedApp {
+  name: string
+  title: string
+  /** The newest version on the other servers. */
+  version: string
+  /** The version on this server, when it has an older one. */
+  here?: string
+  /** "USVMAIN 1.4.0, Salon 1.3.2" */
+  from: string
+}
+
+/**
+ * What a server has, and what the other servers have that it lacks or has
+ * in an older version; null while its own list is not known.
+ */
+export function serverAppChoices(
+  column: ServerColumn,
+  columns: ServerColumn[],
+  apps: ServerAppsById | null
+): { installed: InstalledApp[]; offered: OfferedApp[] } | null {
+  const own = apps?.get(column.id)
+  if (own === undefined || own === null) {
+    return null
+  }
+  const others = new Map<string, { app: InstalledApp; on: { name: string; version: string }[] }>()
+  for (const other of columns) {
+    if (other.id === column.id) {
+      continue
+    }
+    for (const app of apps?.get(other.id) ?? []) {
+      const found = others.get(app.name) ?? { app, on: [] }
+      found.on.push({ name: other.name, version: app.version })
+      others.set(app.name, found)
+    }
+  }
+  const offered: OfferedApp[] = []
+  for (const [name, { app, on }] of others) {
+    const version = newestVersion(on.map((o) => o.version))
+    const mine = own.find((a) => a.name === name)
+    if (mine !== undefined && compareVersions(version, mine.version) <= 0) {
+      continue
+    }
+    offered.push({
+      name,
+      title: app.title,
+      version,
+      ...(mine === undefined ? {} : { here: mine.version }),
+      from: on.map((o) => `${o.name} ${o.version}`).join(', ')
+    })
+  }
+  const byTitle = (a: { title: string }, b: { title: string }): number =>
+    a.title.localeCompare(b.title)
+  return { installed: [...own].sort(byTitle), offered: offered.sort(byTitle) }
+}
+
+export interface OrderLine {
+  id: string
+  text: string
+  state: string
+  tone: 'info' | 'success' | 'danger'
+}
+
+function orderAction(order: AppOrder): string {
+  switch (order.action) {
+    case 'install':
+      return `Install ${order.name ?? ''} ${order.version ?? ''}`
+    case 'remove':
+      return `Remove ${order.name ?? ''}`
+    case 'restart':
+      return 'Restart Signal K'
+  }
+}
+
+/** The orders for a server, newest first, with how each went. */
+function serverOrders(
+  column: ServerColumn,
+  state: OrdersState | undefined
+): { mine: [string, AppOrder][]; restarted: number } {
+  const mine = Object.entries(state?.orders ?? {}).filter(([, order]) => order.server === column.id)
+  const restarted = Math.max(
+    0,
+    ...mine
+      .filter(([id, order]) => order.action === 'restart' && state?.results[id]?.state === 'done')
+      .map(([id]) => state?.results[id]?.at ?? 0)
+  )
+  return { mine, restarted }
+}
+
+/** The packages with an order for the server that has not failed, and that no restart has loaded yet. */
+export function orderedApps(column: ServerColumn, state: OrdersState | undefined): Set<string> {
+  const { mine, restarted } = serverOrders(column, state)
+  return new Set(
+    mine
+      .filter(
+        ([id, order]) =>
+          order.name !== undefined &&
+          state?.results[id]?.state !== 'failed' &&
+          (state?.results[id]?.at ?? Infinity) >= restarted
+      )
+      .map(([, order]) => order.name ?? '')
+  )
+}
+
+export function orderLines(column: ServerColumn, state: OrdersState | undefined): OrderLine[] {
+  const { mine, restarted } = serverOrders(column, state)
+  return mine
+    .sort(([, a], [, b]) => b.at - a.at)
+    .map(([id, order]): OrderLine => {
+      const result = state?.results[id]
+      const text = orderAction(order)
+      switch (result?.state) {
+        case undefined:
+          return {
+            id,
+            text,
+            state:
+              column.state === 'online' ? 'Waiting' : `Waits until ${column.name} answers again`,
+            tone: 'info'
+          }
+        case 'running':
+          return { id, text, state: 'Under way', tone: 'info' }
+        case 'done':
+          return {
+            id,
+            text,
+            state:
+              order.action === 'restart' || result.at < restarted
+                ? 'Done'
+                : 'Done; restart Signal K there to load it',
+            tone: 'success'
+          }
+        case 'failed':
+          return { id, text, state: `Failed: ${result.error ?? 'no reason given'}`, tone: 'danger' }
+      }
+    })
 }
