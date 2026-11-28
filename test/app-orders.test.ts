@@ -153,6 +153,34 @@ describe('orders for the apps on any server', () => {
     expect(onDisk.orders[theirs]).toBeDefined()
   })
 
+  it('drops a write still under way when it stops', async () => {
+    const dir = path.join(root, 'cut')
+    const before = orders('salon', () => Promise.resolve(), { dir })
+    await before.o.start()
+    const late = before.o.add(install('port'))
+    before.o.stop()
+    const after = orders('salon', () => Promise.resolve(), { dir })
+    await after.o.start()
+    const theirs = await after.o.add(install('port'))
+    await late
+    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'app-orders.json'), 'utf8')) as {
+      orders: Record<string, unknown>
+    }
+    expect(Object.keys(onDisk.orders)).toEqual([theirs])
+  })
+
+  it('keeps a peer’s result that came before its order', async () => {
+    const { o } = orders('salon')
+    await o.start()
+    await o.dataset.apply({
+      key: 'result-BBBBBBBBBBBBBBBBBBBBBB',
+      meta: { server: 'port', state: 'done', at: Date.now() },
+      files: []
+    })
+    await o.add(install('port'))
+    expect(o.get().results.BBBBBBBBBBBBBBBBBBBBBB?.state).toBe('done')
+  })
+
   it('forgets orders older than two weeks whenever it writes', async () => {
     let now = Date.now()
     const { o } = orders('salon', () => Promise.resolve(), { now: () => now })

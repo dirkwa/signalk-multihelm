@@ -113,6 +113,7 @@ export class AppOrders {
   private writes: Promise<unknown> = Promise.resolve()
   private working: Promise<void> | null = null
   private stopped = false
+  private readonly instance = crypto.randomBytes(6).toString('hex')
 
   constructor(private readonly host: AppOrdersHost) {
     this.file = path.join(host.dir, FILE)
@@ -317,7 +318,13 @@ export class AppOrders {
     const kept = new Set(fresh.map(([id]) => id))
     return {
       orders: Object.fromEntries(fresh),
-      results: Object.fromEntries(Object.entries(state.results).filter(([id]) => kept.has(id)))
+      // A peer's result can arrive before its order does.
+      results: Object.fromEntries(
+        Object.entries(state.results).filter(
+          ([id, result]) =>
+            kept.has(id) || (state.orders[id] === undefined && now - result.at <= KEEP_MS)
+        )
+      )
     }
   }
 
@@ -341,14 +348,15 @@ export class AppOrders {
   }
 
   private async write(changed: OrdersState): Promise<void> {
-    // A stopped instance may still finish an order; the one that replaced it owns the file.
-    if (this.stopped) {
-      return
-    }
     const state = this.pruned(changed, this.now())
     await fs.promises.mkdir(this.host.dir, { recursive: true })
-    const tmp = `${this.file}.part`
+    const tmp = `${this.file}.${this.instance}.part`
     await fs.promises.writeFile(tmp, JSON.stringify(state))
+    // A stopped instance may still finish an order; the one that replaced it owns the file.
+    if (this.stopped) {
+      await fs.promises.rm(tmp, { force: true })
+      return
+    }
     await fs.promises.rename(tmp, this.file)
     this.state = state
   }
