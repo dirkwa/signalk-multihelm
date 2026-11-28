@@ -6,6 +6,7 @@
 import type { PeerInfo, Role } from './api.js'
 import type { MasterChoice } from './boat-master.js'
 import type { DiscoveredServer } from './discovery.js'
+import type { OrdersState } from './app-orders.js'
 import type { Placement } from './placement.js'
 import type { ServerPlan } from './plan.js'
 import type { PairedServer } from './store.js'
@@ -71,6 +72,11 @@ export interface Status {
    */
   placement?: Placement
   /**
+   * The apps ordered to be installed or removed on a server, and restarts,
+   * with how each went. The same on every server; older versions leave it out.
+   */
+  appOrders?: OrdersState
+  /**
    * The boat's choice of master, made from the console or in a server's
    * plugin settings; null while none was made. Older versions leave it out.
    */
@@ -80,4 +86,6 @@ export interface Status {
    * paired either way whose Multihelm knows it. Older versions leave it out.
    */
   followsChoice?: string[]
+  /** This server, and the paired servers that carry out app orders. Older versions leave it out. */
+  takesAppOrders?: string[]
 }
