@@ -12,9 +12,15 @@ import {
   settingsNote,
   shownAfterSave,
   stateText,
-  type Saved
+  whoDoesWhat,
+  CHARTS_PACKAGE,
+  type Saved,
+  type ServerColumn,
+  type TaskRow
 } from '../src/console/view.js'
+import type { InstalledApp } from '../src/installed-apps.js'
 import type { Placement } from '../src/placement.js'
+import { planSettings, type ServerPlan } from '../src/plan.js'
 import type { Status } from '../src/status.js'
 
 function status(over: Partial<Status> = {}): Status {
@@ -353,5 +359,98 @@ describe('the console board', () => {
       /none of the paired servers/
     )
     expect(consoleRoleNotice(status({ peers: [port], master: port }), now).tone).toBe('success')
+  })
+})
+
+describe('who does what on the boat', () => {
+  const column = (id: string, master = false): ServerColumn => ({
+    id,
+    name: id,
+    here: id === 'salon',
+    master,
+    chosen: master,
+    choosable: true,
+    state: 'online',
+    versions: '',
+    oneWay: false
+  })
+  const entry = (settings: object = {}): ServerPlan => ({
+    location: '',
+    settings: planSettings(settings)
+  })
+  const charts = (version: string, over: Partial<InstalledApp> = {}): InstalledApp => ({
+    name: CHARTS_PACKAGE,
+    version,
+    title: 'Charts',
+    plugin: true,
+    webapp: false,
+    enabled: true,
+    multihelm: {},
+    ...over
+  })
+  const texts = (rows: TaskRow[]): Record<string, string[]> =>
+    Object.fromEntries(rows.map((row) => [row.task, row.cells.map((cell) => cell.text)]))
+
+  it('says what the master does and what each other server takes from it', () => {
+    const columns = [column('salon'), column('port', true), column('stbd'), column('new')]
+    const rows = whoDoesWhat(
+      columns,
+      {
+        salon: entry(),
+        port: entry(),
+        stbd: entry({ autopilotFromMaster: false, alarmsFromMaster: false })
+      },
+      new Map([
+        ['salon', [charts('2.27.1', { multihelm: { multihelmLocalCopy: true } })]],
+        ['port', [charts('2.27.1')]],
+        ['stbd', [charts('2.27.1', { multihelm: { multihelmFromMaster: false } })]],
+        ['new', null]
+      ])
+    )
+    expect(texts(rows)).toEqual({
+      autopilot: ["Operates the master's", 'Sends to it', 'Only its own', 'Not known'],
+      course: ['Same as the master', 'Sets it for the boat', 'Same as the master', 'Not known'],
+      alarms: ["Its own and the master's", 'Its own', 'Its own only', 'Not known'],
+      history: ["The master's", 'Its own', "The master's", 'Not known'],
+      charts: [
+        "Its own, a copy of the others', and the master's",
+        'Its own',
+        'Its own only',
+        'Not known'
+      ]
+    })
+    expect(rows[0]?.cells.map((cell) => cell.change)).toEqual([
+      'settings',
+      'settings',
+      'settings',
+      undefined
+    ])
+    expect(rows[4]?.cells[0]?.change).toBe('charts')
+  })
+
+  it('says so while there is no master, and when the charts provider cannot take part', () => {
+    const rows = whoDoesWhat(
+      [column('salon'), column('port'), column('stbd'), column('old'), column('older-multihelm')],
+      { salon: entry(), port: entry({ courseFromMaster: false }) },
+      new Map([
+        ['salon', [charts('2.27.1')]],
+        ['port', [charts('2.27.1', { enabled: false })]],
+        ['stbd', []],
+        ['old', [charts('2.17.0')]],
+        ['older-multihelm', [charts('2.27.1', { multihelm: undefined })]]
+      ])
+    )
+    expect(texts(rows).course?.slice(0, 2)).toEqual([
+      'A course of its own, as there is no master',
+      'A course of its own'
+    ])
+    expect(texts(rows).charts).toEqual([
+      'Its own only',
+      'Charts provider off',
+      'No charts provider',
+      'Only its own; update the charts provider to 2.18.0 or later',
+      'Not known'
+    ])
+    expect(texts(whoDoesWhat([column('salon')], undefined, null)).charts).toEqual(['Not known'])
   })
 })

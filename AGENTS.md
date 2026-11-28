@@ -105,8 +105,9 @@ sets by hand on one server (see `README.md`).
 - `installed-apps.ts` — the plugins and webapps on each server:
   `LocalApps` reads this server's from `/skServer/plugins` and
   `/skServer/webapps` with the own admin token (kept a minute) and serves
-  them to peers at `installed`; `AppsOverview` reads every answering peer's
-  and `compareApps` lists what is missing here, in another version, or off
+  them to peers at `installed`, with each plugin's true-or-false
+  `multihelm…` settings (how the charts provider shares charts);
+  `AppsOverview` reads every answering peer's and `compareApps` lists what is missing here, in another version, or off
   here, leaving out what the user set aside on this server
   (`hidden-apps.json`). The console installs through the App Store's route.
 - `configpanel/` — the settings panel the admin UI shows in place of the
@@ -143,8 +144,9 @@ sets by hand on one server (see `README.md`).
   `public/`): every server side by side, read from `status`. It bundles its
   own React, as it runs on its own page; `view.ts` holds what can be tested
   without a browser. Pairing (`Pairing.tsx`), the plugin lists
-  (`PluginLists.tsx`) and the apps overview (`Apps.tsx`) live here, editors
-  open in a modal `Sheet`. **Settings** on a server's card writes that server's
+  (`PluginLists.tsx`), the apps overview (`Apps.tsx`) and who does what
+  for the boat (`WhoDoesWhat.tsx`, from the plan and the apps report) live
+  here, editors open in a modal `Sheet`. **Settings** on a server's card writes that server's
   plan entry through `PUT plan/<id>`; **Make master** chooses that server
   through `PUT master`.
 

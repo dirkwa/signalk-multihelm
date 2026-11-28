@@ -78,7 +78,8 @@ describe('the apps on the servers of the boat', () => {
         title: 'Freeboard helper',
         plugin: true,
         webapp: true,
-        enabled: false
+        enabled: false,
+        multihelm: {}
       },
       {
         name: '@signalk/tracks-plugin',
@@ -86,7 +87,8 @@ describe('the apps on the servers of the boat', () => {
         title: 'Tracks',
         plugin: true,
         webapp: false,
-        enabled: false
+        enabled: false,
+        multihelm: {}
       },
       {
         name: 'buddy-boat-list',
@@ -102,7 +104,8 @@ describe('the apps on the servers of the boat', () => {
         title: 'Flags',
         plugin: true,
         webapp: false,
-        enabled: true
+        enabled: true,
+        multihelm: {}
       }
     ])
     expect(installedApps('nonsense', [{ version: '1' }])).toEqual([])
@@ -198,6 +201,50 @@ describe('the apps on the servers of the boat', () => {
     expect(isVersion('01.2.3')).toBe(false)
   })
 
+  it('carries the true-or-false multihelm settings of a plugin, and checks a peer’s', () => {
+    const charts = {
+      id: 'signalk-charts-provider-simple',
+      name: 'Charts',
+      packageName: '@signalk/charts-provider-simple',
+      version: '2.26.0',
+      data: {
+        enabled: true,
+        configuration: {
+          multihelmLocalCopy: true,
+          multihelmFromMaster: false,
+          multihelmNote: 'text',
+          chartPaths: ['/charts']
+        }
+      }
+    }
+    expect(installedApps([charts], [])[0]?.multihelm).toEqual({
+      multihelmLocalCopy: true,
+      multihelmFromMaster: false
+    })
+    expect(
+      installedApps([{ ...charts, data: { configuration: { chartPaths: [] } } }], [])[0]
+    ).toHaveProperty('multihelm', {})
+    const entry = (multihelm: unknown) => ({
+      name: 'signalk-flags',
+      version: '1.2.0',
+      title: 'Flags',
+      plugin: true,
+      webapp: false,
+      enabled: true,
+      multihelm
+    })
+    expect(
+      parseInstalled({
+        apps: [
+          entry({ multihelmLocalCopy: true }),
+          entry({ multihelmLocalCopy: 'yes' }),
+          entry({ other: true }),
+          entry(undefined)
+        ]
+      }).map((a) => a.multihelm)
+    ).toEqual([{ multihelmLocalCopy: true }, undefined])
+  })
+
   it('compares nothing while this server cannot read its own apps', () => {
     const report = compareApps(null, [{ name: 'USVMAIN', apps: [app('buddy', '0.4.0')] }], [])
     expect(report.here).toMatch(/cannot read its own apps/)
@@ -222,6 +269,7 @@ describe('the apps on the servers of the boat', () => {
       })
       multihelms.push(mh)
       overview = new AppsOverview({
+        serverId: name,
         local,
         peers: () => [],
         hidden: () => store.loadHiddenApps(),
@@ -292,27 +340,34 @@ describe('the apps on the servers of the boat', () => {
     })
 
     it('reads a peer’s apps with the pairing token, and says why it cannot', async () => {
-      const answer = await peerApps({ url: member.url, name: 'member', token: 'pairing' })
+      const answer = await peerApps({
+        id: 'member',
+        url: member.url,
+        name: 'member',
+        token: 'pairing'
+      })
       expect(answer.apps?.map((a) => a.name)).toEqual([
         '@signalk/freeboard-sk',
         '@signalk/tracks-plugin',
         'buddy-boat-list',
         'signalk-flags'
       ])
-      expect(await peerApps({ url: old.url, name: 'old', token: '' })).toMatchObject({
+      expect(await peerApps({ id: 'old', url: old.url, name: 'old', token: '' })).toMatchObject({
         apps: null,
         error: 'it runs an older Multihelm'
       })
-      expect(await peerApps({ url: member.url, name: 'member', token: 'wrong' })).toMatchObject({
+      expect(
+        await peerApps({ id: 'member', url: member.url, name: 'member', token: 'wrong' })
+      ).toMatchObject({
         apps: null,
         error: expect.stringMatching(/^HTTP 401 /) as unknown
       })
-      expect(await peerApps({ url: waiting.url, name: 'waiting', token: 'pairing' })).toMatchObject(
-        {
-          apps: null,
-          error: 'its own access request waits for approval there'
-        }
-      )
+      expect(
+        await peerApps({ id: 'waiting', url: waiting.url, name: 'waiting', token: 'pairing' })
+      ).toMatchObject({
+        apps: null,
+        error: 'its own access request waits for approval there'
+      })
     })
 
     it('reads its own list at most once a minute', async () => {
@@ -356,8 +411,10 @@ describe('the apps on the servers of the boat', () => {
       expect((await put({ name: '../etc', hidden: true })).status).toBe(400)
       const report = (await (await fetch(`${waiting.url}${ROUTE_PREFIX}/apps`)).json()) as {
         hidden: string[]
+        servers: unknown
       }
       expect(report.hidden).toEqual(['@marineyachtradar/signalk-plugin'])
+      expect(report.servers).toEqual([{ id: 'waiting', apps: null }])
     })
   })
 })

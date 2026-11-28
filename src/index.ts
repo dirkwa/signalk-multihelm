@@ -619,6 +619,7 @@ export default function (app: ServerAPI): Plugin {
         local: localApps,
         overview: new AppsOverview({
           local: localApps,
+          serverId: mh.serverId,
           peers: () => mh.answeringPeers(),
           hidden: () => store.loadHiddenApps(),
           saveHidden: (names) => {

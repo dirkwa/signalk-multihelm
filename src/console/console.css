@@ -494,3 +494,49 @@ button.button:disabled {
 .boat-card li .help {
   display: block;
 }
+
+.tasks {
+  overflow-x: auto;
+}
+
+.tasks table {
+  border-collapse: collapse;
+  min-width: 100%;
+}
+
+.tasks th,
+.tasks td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.tasks thead th {
+  white-space: nowrap;
+}
+
+.tasks thead .badge {
+  margin-left: 8px;
+}
+
+.task-cell {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  min-width: 140px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+span.task-cell {
+  margin: 0;
+  color: var(--muted);
+  cursor: default;
+}

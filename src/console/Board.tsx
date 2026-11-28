@@ -25,6 +25,7 @@ import { AddServer, forget, pair, unpair } from './Pairing.js'
 import { PlacementCard, PlacementEditor } from './Placement.js'
 import { PluginListCard, PluginListEditor, type ListName } from './PluginLists.js'
 import { ServerSettings } from './ServerSettings.js'
+import { WhoDoesWhat } from './WhoDoesWhat.js'
 
 const STATUS_URL = '/plugins/signalk-multihelm/status'
 const PLUGINS_URL = '/skServer/plugins'
@@ -215,6 +216,13 @@ export function Board() {
         </p>
       )}
       <section className="boat" aria-label="The whole boat">
+        <WhoDoesWhat
+          columns={columns}
+          plan={s.plan}
+          edit={(column) => {
+            setEditing(column)
+          }}
+        />
         <PluginListCard
           name="master-plugins"
           current={masterPlugins}

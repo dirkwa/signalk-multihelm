@@ -21,6 +21,25 @@ export interface InstalledApp {
   webapp: boolean
   /** Whether the plugin is on; null for a webapp alone. */
   enabled: boolean | null
+  /**
+   * For a plugin, its settings for a boat with several servers: those of its
+   * configuration named `multihelm…` that are true or false, empty when it
+   * has none. Older Multihelm versions leave it out.
+   */
+  multihelm?: Record<string, boolean>
+}
+
+const MULTIHELM_SETTING = /^multihelm[A-Za-z0-9]{1,60}$/
+
+function multihelmSettings(configuration: unknown): Record<string, boolean> {
+  return isPlainObject(configuration)
+    ? Object.fromEntries(
+        Object.entries(configuration).filter(
+          (entry): entry is [string, boolean] =>
+            MULTIHELM_SETTING.test(entry[0]) && typeof entry[1] === 'boolean'
+        )
+      )
+    : {}
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -45,7 +64,8 @@ export function installedApps(plugins: unknown, webapps: unknown): InstalledApp[
       title: text(p.name) || text(p.packageName),
       plugin: true,
       webapp: false,
-      enabled: data.enabled === true
+      enabled: data.enabled === true,
+      multihelm: multihelmSettings(data.configuration)
     })
   }
   for (const w of Array.isArray(webapps) ? webapps : []) {
@@ -100,7 +120,12 @@ export function parseInstalled(raw: unknown): InstalledApp[] {
       typeof a.title === 'string' &&
       typeof a.plugin === 'boolean' &&
       typeof a.webapp === 'boolean' &&
-      (typeof a.enabled === 'boolean' || a.enabled === null)
+      (typeof a.enabled === 'boolean' || a.enabled === null) &&
+      (a.multihelm === undefined ||
+        (isPlainObject(a.multihelm) &&
+          Object.entries(a.multihelm).every(
+            ([key, value]) => MULTIHELM_SETTING.test(key) && typeof value === 'boolean'
+          )))
   )
 }
 
@@ -145,6 +170,8 @@ export class LocalApps {
 }
 
 export interface ServerApps {
+  /** The server's id; older versions of this report leave it out. */
+  id?: string
   name: string
   /** Null when the server could not say, with the reason in `error`. */
   apps: InstalledApp[] | null
@@ -173,6 +200,8 @@ export interface AppsReport {
   hidden: string[]
   /** The servers whose list could not be read. */
   unreadable: { name: string; error: string }[]
+  /** Every server's list by id, this one's first; null where it could not be read. */
+  servers?: { id: string; apps: InstalledApp[] | null }[]
 }
 
 export function compareApps(
@@ -239,14 +268,15 @@ export function compareApps(
 
 /** A peer's apps; a peer with an older Multihelm has no such route. */
 export async function peerApps(
-  peer: PeerAddress & { name: string; token: string }
+  peer: PeerAddress & { id: string; name: string; token: string }
 ): Promise<ServerApps> {
   try {
     const raw = await callPeer('GET', peer, `${ROUTE_PREFIX}${INSTALLED_ROUTE}`, peer.token)
-    return { name: peer.name, apps: parseInstalled(raw) }
+    return { id: peer.id, name: peer.name, apps: parseInstalled(raw) }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return {
+      id: peer.id,
       name: peer.name,
       apps: null,
       error: /^HTTP 404 /.test(message)
@@ -260,8 +290,9 @@ export async function peerApps(
 
 export interface AppsOverviewHost {
   local: LocalApps
+  serverId: string
   /** The paired servers answering now. */
-  peers: () => (PeerAddress & { name: string; token: string })[]
+  peers: () => (PeerAddress & { id: string; name: string; token: string })[]
   hidden: () => string[]
   saveHidden: (names: string[]) => void
 }
@@ -284,7 +315,13 @@ export class AppsOverview {
         }
       )
     ])
-    return compareApps(local, servers, this.host.hidden(), hereError)
+    return {
+      ...compareApps(local, servers, this.host.hidden(), hereError),
+      servers: [
+        { id: this.host.serverId, apps: local },
+        ...servers.map((s) => ({ id: s.id ?? '', apps: s.apps }))
+      ]
+    }
   }
 
   setHidden(name: string, hidden: boolean): void {
