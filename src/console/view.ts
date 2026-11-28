@@ -7,8 +7,9 @@ import {
   type Notice
 } from '../configpanel/view.js'
 import { ConfigSchema } from '../config.js'
+import type { InstalledApp } from '../installed-apps.js'
 import type { Placement } from '../placement.js'
-import type { PlanSettings } from '../plan.js'
+import type { PlanSettings, ServerPlan } from '../plan.js'
 import type { Status } from '../status.js'
 
 export type ServerState = 'online' | 'offline' | 'waiting-approval' | 'needs-pairing'
@@ -113,8 +114,12 @@ function pairingAddress(name: string, discovered: Status['discovered']): { pairU
 const PLAN_VERSION = [0, 10, 0]
 
 function knowsPlan(version: string): boolean {
+  return atLeast(version, PLAN_VERSION)
+}
+
+function atLeast(version: string, least: readonly number[]): boolean {
   const parts = version.split(/[.+-]/, 3).map(Number)
-  for (const [i, wanted] of PLAN_VERSION.entries()) {
+  for (const [i, wanted] of least.entries()) {
     const part = parts[i] ?? 0
     if (Number.isNaN(part) || part !== wanted) {
       return !Number.isNaN(part) && part > wanted
@@ -360,4 +365,150 @@ export function linesFromText(text: string): string[] {
 
 export function planUrl(serverId: string): string {
   return `/plugins/signalk-multihelm/plan/${encodeURIComponent(serverId)}`
+}
+
+export const CHARTS_PACKAGE = 'signalk-charts-provider-simple'
+export const CHARTS_SETTINGS_URL =
+  '/admin/#/serverConfiguration/plugins/signalk-charts-provider-simple'
+/** The first charts provider that works with Multihelm. */
+const CHARTS_MULTIHELM_VERSION = [2, 18, 0]
+
+export type Task = 'autopilot' | 'course' | 'alarms' | 'history' | 'charts'
+
+export interface TaskCell {
+  text: string
+  /** Where to change it: this server's plan settings, or the charts plugin's settings there. */
+  change?: 'settings' | 'charts'
+}
+
+export interface TaskRow {
+  task: Task
+  title: string
+  cells: TaskCell[]
+}
+
+const FOLLOWS: Record<Exclude<Task, 'charts'>, keyof PlanSettings> = {
+  autopilot: 'autopilotFromMaster',
+  course: 'courseFromMaster',
+  alarms: 'alarmsFromMaster',
+  history: 'historyFromMaster'
+}
+
+const TEXTS: Record<
+  Exclude<Task, 'charts'>,
+  { title: string; master: string; follows: string; own: string; noMaster: string }
+> = {
+  autopilot: {
+    title: 'Autopilot',
+    master: 'Sends to it',
+    follows: "Operates the master's",
+    own: 'Only its own',
+    noMaster: 'Only its own, as there is no master'
+  },
+  course: {
+    title: 'Course',
+    master: 'Sets it for the boat',
+    follows: 'Same as the master',
+    own: 'A course of its own',
+    noMaster: 'A course of its own, as there is no master'
+  },
+  alarms: {
+    title: 'Alarms',
+    master: 'Its own',
+    follows: "Its own and the master's",
+    own: 'Its own only',
+    noMaster: 'Its own only, as there is no master'
+  },
+  history: {
+    title: 'History',
+    master: 'Its own',
+    follows: "The master's",
+    own: 'Its own',
+    noMaster: 'Its own, as there is no master'
+  }
+}
+
+export type ServerAppsById = ReadonlyMap<string, InstalledApp[] | null>
+
+/**
+ * For each task, what every server on the board does, from its plan entry and,
+ * for charts, its charts provider's settings; `apps` is null until they are read.
+ */
+export function whoDoesWhat(
+  columns: ServerColumn[],
+  plan: Record<string, ServerPlan> | undefined,
+  apps: ServerAppsById | null
+): TaskRow[] {
+  const anyMaster = columns.some((c) => c.master)
+  const rows = (Object.keys(TEXTS) as (keyof typeof TEXTS)[]).map((task): TaskRow => ({
+    task,
+    title: TEXTS[task].title,
+    cells: columns.map((column) => planCell(task, column, plan?.[column.id], anyMaster))
+  }))
+  return [
+    ...rows,
+    {
+      task: 'charts',
+      title: 'Charts',
+      cells: columns.map((column) => chartsCell(column, apps?.get(column.id), anyMaster))
+    }
+  ]
+}
+
+function planCell(
+  task: keyof typeof TEXTS,
+  column: ServerColumn,
+  entry: ServerPlan | undefined,
+  anyMaster: boolean
+): TaskCell {
+  const texts = TEXTS[task]
+  if (column.master) {
+    return entry === undefined ? { text: texts.master } : { text: texts.master, change: 'settings' }
+  }
+  if (entry === undefined) {
+    return { text: 'Not known' }
+  }
+  if (entry.settings[FOLLOWS[task]] !== true) {
+    return { text: texts.own, change: 'settings' }
+  }
+  return { text: anyMaster ? texts.follows : texts.noMaster, change: 'settings' }
+}
+
+function chartsCell(
+  column: ServerColumn,
+  apps: InstalledApp[] | null | undefined,
+  anyMaster: boolean
+): TaskCell {
+  if (apps === undefined || apps === null) {
+    return { text: 'Not known' }
+  }
+  const charts = apps.find((a) => a.name === CHARTS_PACKAGE && a.plugin)
+  if (charts === undefined) {
+    return { text: 'No charts provider' }
+  }
+  if (charts.enabled !== true) {
+    return { text: 'Charts provider off', change: 'charts' }
+  }
+  if (!atLeast(charts.version, CHARTS_MULTIHELM_VERSION)) {
+    return {
+      text: `Only its own; update the charts provider to ${CHARTS_MULTIHELM_VERSION.join('.')} or later`,
+      change: 'charts'
+    }
+  }
+  // The charts provider's own defaults: no copy, the master's charts shown.
+  const copy = charts.multihelm?.multihelmLocalCopy === true
+  const fromMaster = charts.multihelm?.multihelmFromMaster !== false
+  if (column.master) {
+    return { text: copy ? "Its own, and a copy of the others'" : 'Its own', change: 'charts' }
+  }
+  const master = fromMaster && anyMaster
+  const text =
+    copy && master
+      ? "Its own, a copy of the others', and the master's"
+      : copy
+        ? "Its own, and a copy of the others'"
+        : master
+          ? "Its own, and the master's without a copy"
+          : 'Its own only'
+  return { text, change: 'charts' }
 }

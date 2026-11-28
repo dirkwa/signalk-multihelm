@@ -82,6 +82,17 @@ is back. A server on an older Multihelm has no entry in the plan; change its
 settings there. **Make master** on a server's card makes it the boat's master
 ([The master](#the-master)).
 
+**Who does what** lists, for every server, its part in the autopilot, the
+course, alarms, history and charts: the master sends to the autopilot and
+sets the course, and each other server operates the master's autopilot, keeps
+the master's course, sounds the master's alarms and reads the master's
+history, or does its own, as its settings say. Tap an entry to change it
+there. For charts it reads the settings of
+[signalk-charts-provider-simple](https://github.com/dirkwa/signalk-charts-provider-simple)
+on each server, whether it keeps a copy of the other servers' charts and
+whether it shows the master's, and an entry opens those settings on that
+server.
+
 Pairing, the plugins that run on the master only or with the same settings
 on every server, and the apps the other servers have are in the console
 too. The plugin settings keep only the master setting and the request for
