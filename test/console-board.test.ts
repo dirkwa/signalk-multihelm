@@ -525,7 +525,17 @@ describe('the apps on one server', () => {
       ['a', 'Install flags 1.2.0', 'Done', 'success']
     ])
     expect([...orderedApps(column('port'), state)]).toEqual(['tracks', 'old'])
-    expect(sentApps({ d: 'tracks', z: 'flags' }, state)).toEqual(['flags'])
+    expect(
+      sentApps(
+        column('port'),
+        {
+          d: { server: 'port', name: 'tracks' },
+          y: { server: 'salon', name: 'buddy' },
+          z: { server: 'port', name: 'flags' }
+        },
+        state
+      )
+    ).toEqual(['flags'])
     expect(orderLines(column('salon', 'offline'), state)[0]?.state).toBe(
       'Waits until salon answers again'
     )

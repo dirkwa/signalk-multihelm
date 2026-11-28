@@ -9,6 +9,7 @@ import {
   orderLines,
   sentApps,
   serverAppChoices,
+  type SentOrders,
   type ServerAppsById,
   type ServerColumn
 } from './view.js'
@@ -18,20 +19,31 @@ interface Props {
   columns: ServerColumn[]
   apps: ServerAppsById | null
   orders: OrdersState | undefined
+  /** Orders made here that the status does not list yet; kept outside the sheet, which may close first. */
+  sent: SentOrders
+  /** An order was accepted with this id. */
+  accepted: (id: string, name: string) => void
   /** An order was made, so the status is read again. */
   ordered: () => void
   close: () => void
 }
 
 /** The apps on one server: install what the others have, remove, restart, and how each order went. */
-export function ServerApps({ column, columns, apps, orders, ordered: madeOrder, close }: Props) {
+export function ServerApps({
+  column,
+  columns,
+  apps,
+  orders,
+  sent,
+  accepted,
+  ordered: madeOrder,
+  close
+}: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Ordered here but not in the status yet: kept from being ordered twice.
-  const [sent, setSent] = useState<Record<string, string>>({})
   const choices = serverAppChoices(column, columns, apps)
   const lines = orderLines(column, orders)
-  const ordered = new Set([...orderedApps(column, orders), ...sentApps(sent, orders)])
+  const ordered = new Set([...orderedApps(column, orders), ...sentApps(column, sent, orders)])
   const offered = choices?.offered.filter((app) => !ordered.has(app.name)) ?? []
 
   const order = async (
@@ -49,7 +61,7 @@ export function ServerApps({ column, columns, apps, orders, ordered: madeOrder, 
       const id = (made as { id?: unknown } | null)?.id
       const name = body.name
       if (typeof id === 'string' && name !== undefined) {
-        setSent((was) => ({ ...was, [id]: name }))
+        accepted(id, name)
       }
       madeOrder()
     } catch (e) {

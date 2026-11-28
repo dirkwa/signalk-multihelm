@@ -625,11 +625,18 @@ export function orderedApps(column: ServerColumn, state: OrdersState | undefined
   )
 }
 
-/** The apps ordered from this console that the status read back does not list yet. */
-export function sentApps(sent: Record<string, string>, state: OrdersState | undefined): string[] {
+/** An order this console made, by its id, before the status lists it. */
+export type SentOrders = Record<string, { server: string; name: string }>
+
+/** The apps ordered for the server from this console that the status read back does not list yet. */
+export function sentApps(
+  column: ServerColumn,
+  sent: SentOrders,
+  state: OrdersState | undefined
+): string[] {
   return Object.entries(sent)
-    .filter(([id]) => state?.orders[id] === undefined)
-    .map(([, name]) => name)
+    .filter(([id, order]) => order.server === column.id && state?.orders[id] === undefined)
+    .map(([, order]) => order.name)
 }
 
 export function orderLines(column: ServerColumn, state: OrdersState | undefined): OrderLine[] {

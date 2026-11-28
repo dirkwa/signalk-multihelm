@@ -17,6 +17,7 @@ import {
   stateText,
   type Attention,
   type InstalledPlugin,
+  type SentOrders,
   type ServerColumn
 } from './view.js'
 import { Apps } from './Apps.js'
@@ -124,6 +125,7 @@ export function Board() {
   const now = useNow()
   const [editing, setEditing] = useState<ServerColumn | null>(null)
   const [appsOf, setAppsOf] = useState<ServerColumn | null>(null)
+  const [sentOrders, setSentOrders] = useState<SentOrders>({})
   const [editingList, setEditingList] = useState<ListName | 'placement' | null>(null)
   // What was just saved stands until a status read made after the save has it.
   const [saved, setSaved] = useState<SavedEdits>({})
@@ -302,6 +304,10 @@ export function Board() {
           columns={columns}
           apps={serverApps.apps}
           orders={s.appOrders}
+          sent={sentOrders}
+          accepted={(id, name) => {
+            setSentOrders((was) => ({ ...was, [id]: { server: appsOf.id, name } }))
+          }}
           ordered={() => {
             status.reload()
           }}
