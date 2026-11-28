@@ -7,6 +7,7 @@ import {
   OWN_PACKAGE,
   orderedApps,
   orderLines,
+  sentApps,
   serverAppChoices,
   type ServerAppsById,
   type ServerColumn
@@ -26,9 +27,11 @@ interface Props {
 export function ServerApps({ column, columns, apps, orders, ordered: madeOrder, close }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Ordered here but not in the status yet: kept from being ordered twice.
+  const [sent, setSent] = useState<Record<string, string>>({})
   const choices = serverAppChoices(column, columns, apps)
   const lines = orderLines(column, orders)
-  const ordered = orderedApps(column, orders)
+  const ordered = new Set([...orderedApps(column, orders), ...sentApps(sent, orders)])
   const offered = choices?.offered.filter((app) => !ordered.has(app.name)) ?? []
 
   const order = async (
@@ -42,7 +45,12 @@ export function ServerApps({ column, columns, apps, orders, ordered: madeOrder, 
     setBusy(key)
     setError(null)
     try {
-      await send(`${BASE}/app-orders`, 'POST', { server: column.id, ...body })
+      const made = await send(`${BASE}/app-orders`, 'POST', { server: column.id, ...body })
+      const id = (made as { id?: unknown } | null)?.id
+      const name = body.name
+      if (typeof id === 'string' && name !== undefined) {
+        setSent((was) => ({ ...was, [id]: name }))
+      }
       madeOrder()
     } catch (e) {
       setError(errorText(e))

@@ -134,6 +134,36 @@ describe('orders for the apps on any server', () => {
     expect(after.done).toHaveLength(0)
   })
 
+  it('leaves the file to the instance that replaced it', async () => {
+    let finish = (): void => undefined
+    const dir = path.join(root, 'replaced')
+    const before = orders('salon', () => new Promise<void>((r) => (finish = r)), { dir })
+    await before.o.start()
+    await before.o.add(install('salon'))
+    await new Promise((r) => setTimeout(r, 20))
+    before.o.stop()
+    const after = orders('salon', () => Promise.resolve(), { dir })
+    await after.o.start()
+    const theirs = await after.o.add(install('port'))
+    finish()
+    await before.o.idle()
+    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'app-orders.json'), 'utf8')) as {
+      orders: Record<string, unknown>
+    }
+    expect(onDisk.orders[theirs]).toBeDefined()
+  })
+
+  it('forgets orders older than two weeks whenever it writes', async () => {
+    let now = Date.now()
+    const { o } = orders('salon', () => Promise.resolve(), { now: () => now })
+    await o.start()
+    const old = await o.add(install('port', now))
+    now += 15 * 24 * 3600_000
+    const fresh = await o.add(install('port', now))
+    expect(o.get().orders[old]).toBeUndefined()
+    expect(o.get().orders[fresh]).toBeDefined()
+  })
+
   it('keeps its own results over a peer’s, and offers them back', async () => {
     const { o } = orders('salon')
     await o.start()
@@ -161,6 +191,7 @@ describe("this server's App Store", () => {
   let installed: string | null = null
   let log: Record<string, unknown> | null = null
   let failNext = false
+  let atOnce = false
 
   beforeAll(async () => {
     const sk = express()
@@ -178,7 +209,11 @@ describe("this server's App Store", () => {
             log: 'npm ERR! 404 Not Found\n'
           }
         : { version: req.params.version, isRemove: false, log: '' }
+      if (atOnce) {
+        log.code = log.fail === true ? 1 : 0
+      }
       failNext = false
+      atOnce = false
       res.json('Installing')
     })
     sk.post('/skServer/appstore/remove/:org/:name', (_req, res) => {
@@ -205,11 +240,11 @@ describe("this server's App Store", () => {
   })
 
   let clock = 0
-  const store = (token: string | null = 'admin') =>
+  const store = (token: string | null = 'admin', onDisk = () => installed) =>
     new OwnAppStore({
       token: () => Promise.resolve(token),
       ownUrl: () => url,
-      installedVersion: () => installed,
+      installedVersion: onDisk,
       sleep: (ms) => {
         clock += ms
         // The App Store finishes while Multihelm waits.
@@ -238,6 +273,22 @@ describe("this server's App Store", () => {
     failNext = true
     const pending = store().carryOut(install('salon'))
     await expect(pending).rejects.toThrow(/exit code 1\): npm ERR! 404 Not Found/)
+  })
+
+  it('says at once why an install failed before it was first looked at', async () => {
+    log = null
+    installed = null
+    failNext = true
+    atOnce = true
+    const started = clock
+    await expect(store().carryOut(install('salon'))).rejects.toThrow(/exit code 1\)/)
+    expect(clock - started).toBeLessThan(60_000)
+  })
+
+  it('takes the install log for done when the package is not found on disk', async () => {
+    const started = clock
+    await store('admin', () => null).carryOut(install('salon'))
+    expect(clock - started).toBeLessThan(60_000)
   })
 
   it('removes a scoped package and restarts the server', async () => {

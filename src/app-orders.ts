@@ -340,7 +340,12 @@ export class AppOrders {
     }
   }
 
-  private async write(state: OrdersState): Promise<void> {
+  private async write(changed: OrdersState): Promise<void> {
+    // A stopped instance may still finish an order; the one that replaced it owns the file.
+    if (this.stopped) {
+      return
+    }
+    const state = this.pruned(changed, this.now())
     await fs.promises.mkdir(this.host.dir, { recursive: true })
     const tmp = `${this.file}.part`
     await fs.promises.writeFile(tmp, JSON.stringify(state))
@@ -415,6 +420,8 @@ export class OwnAppStore {
     }
     const name = order.name ?? ''
     const parts = name.split('/').map(encodeURIComponent).join('/')
+    const logUrl = `${base}/appstore/installLog/${parts}`
+    const before = JSON.stringify(await this.installLog(logUrl, token))
     if (order.action === 'install') {
       await callServer(
         'POST',
@@ -424,24 +431,33 @@ export class OwnAppStore {
     } else {
       await callServer('POST', `${base}/appstore/remove/${parts}`, token, {})
     }
-    await this.settled(order, `${base}/appstore/installLog/${parts}`, token)
+    await this.settled(order, logUrl, token, before)
   }
 
-  /** Waits for the App Store to finish: its install log says so, or the package on disk shows it. */
-  private async settled(order: AppOrder, logUrl: string, token: string): Promise<void> {
+  /**
+   * Waits for the App Store to finish: its install log says so, or the package on disk shows it.
+   * The log is this attempt's once it is running or differs from the one read before it began.
+   */
+  private async settled(
+    order: AppOrder,
+    logUrl: string,
+    token: string,
+    before: string
+  ): Promise<void> {
     const sleep = this.host.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     const now = this.host.now ?? Date.now
     const until = now() + SETTLE_MS
-    let seenRunning = false
+    let current = false
     while (now() < until) {
-      await sleep(POLL_MS)
       const log = await this.installLog(logUrl, token)
       const ours =
         log !== null &&
         (order.action === 'remove' ? log.isRemove === true : log.version === order.version)
-      if (ours && log.code === undefined) {
-        seenRunning = true
-      } else if (ours && seenRunning && typeof log.code === 'number' && log.code !== 0) {
+      current ||= ours && (log.code === undefined || JSON.stringify(log) !== before)
+      if (ours && current && typeof log.code === 'number') {
+        if (log.code === 0) {
+          return
+        }
         const lines = typeof log.log === 'string' ? log.log.trim().split('\n') : []
         throw new Error(
           `The App Store could not ${order.action} it (npm exit code ${String(log.code)}): ${lines.at(-1) ?? ''}`
@@ -450,6 +466,7 @@ export class OwnAppStore {
       if ((log === null || !ours || log.code !== undefined) && this.holds(order)) {
         return
       }
+      await sleep(POLL_MS)
     }
     throw new Error(
       `Not done after ${String(SETTLE_MS / 60_000)} minutes; see the App Store on that server.`

@@ -15,6 +15,7 @@ import {
   whoDoesWhat,
   orderLines,
   orderedApps,
+  sentApps,
   serverAppChoices,
   CHARTS_PACKAGE,
   type Saved,
@@ -524,6 +525,7 @@ describe('the apps on one server', () => {
       ['a', 'Install flags 1.2.0', 'Done', 'success']
     ])
     expect([...orderedApps(column('port'), state)]).toEqual(['tracks', 'old'])
+    expect(sentApps({ d: 'tracks', z: 'flags' }, state)).toEqual(['flags'])
     expect(orderLines(column('salon', 'offline'), state)[0]?.state).toBe(
       'Waits until salon answers again'
     )

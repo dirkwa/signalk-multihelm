@@ -625,6 +625,13 @@ export function orderedApps(column: ServerColumn, state: OrdersState | undefined
   )
 }
 
+/** The apps ordered from this console that the status read back does not list yet. */
+export function sentApps(sent: Record<string, string>, state: OrdersState | undefined): string[] {
+  return Object.entries(sent)
+    .filter(([id]) => state?.orders[id] === undefined)
+    .map(([, name]) => name)
+}
+
 export function orderLines(column: ServerColumn, state: OrdersState | undefined): OrderLine[] {
   const { mine, restarted } = serverOrders(column, state)
   return mine
