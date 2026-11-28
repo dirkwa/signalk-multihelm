@@ -16,6 +16,7 @@ import {
   orderLines,
   orderedApps,
   sentApps,
+  unlisted,
   serverAppChoices,
   CHARTS_PACKAGE,
   type Saved,
@@ -536,6 +537,9 @@ describe('the apps on one server', () => {
         state
       )
     ).toEqual(['flags'])
+    const sent = { d: { server: 'port', name: 'tracks' } }
+    expect(unlisted(sent, state)).toEqual({})
+    expect(unlisted(sent, { orders: {}, results: {} })).toBe(sent)
     expect(orderLines(column('salon', 'offline'), state)[0]?.state).toBe(
       'Waits until salon answers again'
     )

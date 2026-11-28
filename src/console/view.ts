@@ -628,6 +628,12 @@ export function orderedApps(column: ServerColumn, state: OrdersState | undefined
 /** An order this console made, by its id, before the status lists it. */
 export type SentOrders = Record<string, { server: string; name: string }>
 
+/** The sent orders the status does not list yet; the same object when there is none to drop. */
+export function unlisted(sent: SentOrders, state: OrdersState | undefined): SentOrders {
+  const kept = Object.entries(sent).filter(([id]) => state?.orders[id] === undefined)
+  return kept.length === Object.keys(sent).length ? sent : Object.fromEntries(kept)
+}
+
 /** The apps ordered for the server from this console that the status read back does not list yet. */
 export function sentApps(
   column: ServerColumn,

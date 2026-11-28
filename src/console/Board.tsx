@@ -18,7 +18,8 @@ import {
   type Attention,
   type InstalledPlugin,
   type SentOrders,
-  type ServerColumn
+  type ServerColumn,
+  unlisted
 } from './view.js'
 import { Apps } from './Apps.js'
 import { BASE, errorText, send } from './http.js'
@@ -126,6 +127,10 @@ export function Board() {
   const [editing, setEditing] = useState<ServerColumn | null>(null)
   const [appsOf, setAppsOf] = useState<ServerColumn | null>(null)
   const [sentOrders, setSentOrders] = useState<SentOrders>({})
+  const listedOrders = status.value?.appOrders
+  useEffect(() => {
+    setSentOrders((was) => unlisted(was, listedOrders))
+  }, [listedOrders])
   const [editingList, setEditingList] = useState<ListName | 'placement' | null>(null)
   // What was just saved stands until a status read made after the save has it.
   const [saved, setSaved] = useState<SavedEdits>({})
