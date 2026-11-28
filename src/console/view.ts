@@ -495,9 +495,12 @@ function chartsCell(
       change: 'charts'
     }
   }
+  if (charts.multihelm === undefined) {
+    return { text: 'Not known', change: 'charts' }
+  }
   // The charts provider's own defaults: no copy, the master's charts shown.
-  const copy = charts.multihelm?.multihelmLocalCopy === true
-  const fromMaster = charts.multihelm?.multihelmFromMaster !== false
+  const copy = charts.multihelm.multihelmLocalCopy === true
+  const fromMaster = charts.multihelm.multihelmFromMaster !== false
   if (column.master) {
     return { text: copy ? "Its own, and a copy of the others'" : 'Its own', change: 'charts' }
   }

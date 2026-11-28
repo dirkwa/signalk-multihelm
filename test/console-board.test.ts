@@ -385,6 +385,7 @@ describe('who does what on the boat', () => {
     plugin: true,
     webapp: false,
     enabled: true,
+    multihelm: {},
     ...over
   })
   const texts = (rows: TaskRow[]): Record<string, string[]> =>
@@ -429,13 +430,14 @@ describe('who does what on the boat', () => {
 
   it('says so while there is no master, and when the charts provider cannot take part', () => {
     const rows = whoDoesWhat(
-      [column('salon'), column('port'), column('stbd'), column('old')],
+      [column('salon'), column('port'), column('stbd'), column('old'), column('older-multihelm')],
       { salon: entry(), port: entry({ courseFromMaster: false }) },
       new Map([
         ['salon', [charts('2.27.1')]],
         ['port', [charts('2.27.1', { enabled: false })]],
         ['stbd', []],
-        ['old', [charts('2.17.0')]]
+        ['old', [charts('2.17.0')]],
+        ['older-multihelm', [charts('2.27.1', { multihelm: undefined })]]
       ])
     )
     expect(texts(rows).course?.slice(0, 2)).toEqual([
@@ -446,7 +448,8 @@ describe('who does what on the boat', () => {
       'Its own only',
       'Charts provider off',
       'No charts provider',
-      'Only its own; update the charts provider to 2.18.0 or later'
+      'Only its own; update the charts provider to 2.18.0 or later',
+      'Not known'
     ])
     expect(texts(whoDoesWhat([column('salon')], undefined, null)).charts).toEqual(['Not known'])
   })

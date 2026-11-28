@@ -22,26 +22,24 @@ export interface InstalledApp {
   /** Whether the plugin is on; null for a webapp alone. */
   enabled: boolean | null
   /**
-   * The plugin's settings for a boat with several servers: those of its
-   * configuration named `multihelm…` that are true or false. Older
-   * Multihelm versions leave it out.
+   * For a plugin, its settings for a boat with several servers: those of its
+   * configuration named `multihelm…` that are true or false, empty when it
+   * has none. Older Multihelm versions leave it out.
    */
   multihelm?: Record<string, boolean>
 }
 
 const MULTIHELM_SETTING = /^multihelm[A-Za-z0-9]{1,60}$/
 
-function multihelmSettings(configuration: unknown): Record<string, boolean> | undefined {
-  if (!isPlainObject(configuration)) {
-    return undefined
-  }
-  const settings = Object.fromEntries(
-    Object.entries(configuration).filter(
-      (entry): entry is [string, boolean] =>
-        MULTIHELM_SETTING.test(entry[0]) && typeof entry[1] === 'boolean'
-    )
-  )
-  return Object.keys(settings).length > 0 ? settings : undefined
+function multihelmSettings(configuration: unknown): Record<string, boolean> {
+  return isPlainObject(configuration)
+    ? Object.fromEntries(
+        Object.entries(configuration).filter(
+          (entry): entry is [string, boolean] =>
+            MULTIHELM_SETTING.test(entry[0]) && typeof entry[1] === 'boolean'
+        )
+      )
+    : {}
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -60,7 +58,6 @@ export function installedApps(plugins: unknown, webapps: unknown): InstalledApp[
       continue
     }
     const data = isPlainObject(p.data) ? p.data : {}
-    const settings = multihelmSettings(data.configuration)
     apps.set(text(p.packageName), {
       name: text(p.packageName),
       version: text(p.version),
@@ -68,7 +65,7 @@ export function installedApps(plugins: unknown, webapps: unknown): InstalledApp[
       plugin: true,
       webapp: false,
       enabled: data.enabled === true,
-      ...(settings === undefined ? {} : { multihelm: settings })
+      multihelm: multihelmSettings(data.configuration)
     })
   }
   for (const w of Array.isArray(webapps) ? webapps : []) {

@@ -78,7 +78,8 @@ describe('the apps on the servers of the boat', () => {
         title: 'Freeboard helper',
         plugin: true,
         webapp: true,
-        enabled: false
+        enabled: false,
+        multihelm: {}
       },
       {
         name: '@signalk/tracks-plugin',
@@ -86,7 +87,8 @@ describe('the apps on the servers of the boat', () => {
         title: 'Tracks',
         plugin: true,
         webapp: false,
-        enabled: false
+        enabled: false,
+        multihelm: {}
       },
       {
         name: 'buddy-boat-list',
@@ -102,7 +104,8 @@ describe('the apps on the servers of the boat', () => {
         title: 'Flags',
         plugin: true,
         webapp: false,
-        enabled: true
+        enabled: true,
+        multihelm: {}
       }
     ])
     expect(installedApps('nonsense', [{ version: '1' }])).toEqual([])
@@ -220,7 +223,7 @@ describe('the apps on the servers of the boat', () => {
     })
     expect(
       installedApps([{ ...charts, data: { configuration: { chartPaths: [] } } }], [])[0]
-    ).not.toHaveProperty('multihelm')
+    ).toHaveProperty('multihelm', {})
     const entry = (multihelm: unknown) => ({
       name: 'signalk-flags',
       version: '1.2.0',

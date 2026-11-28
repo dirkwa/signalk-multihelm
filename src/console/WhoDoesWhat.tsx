@@ -67,17 +67,22 @@ export function WhoDoesWhat({ columns, plan, edit }: Props) {
             {c.text}
           </button>
         )
-      case 'charts':
+      case 'charts': {
+        const server = column.here ? '' : column.url
+        if (server === undefined) {
+          return <span className="task-cell">{c.text}</span>
+        }
         return (
           <a
             className="task-cell"
-            href={`${column.url ?? ''}${CHARTS_SETTINGS_URL}`}
+            href={`${server}${CHARTS_SETTINGS_URL}`}
             target="_blank"
             rel="noreferrer"
           >
             {c.text}
           </a>
         )
+      }
       default:
         return <span className="task-cell muted">{c.text}</span>
     }
