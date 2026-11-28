@@ -105,6 +105,8 @@ export interface AppOrdersHost {
   holds: (order: AppOrder) => boolean
   error: (msg: string) => void
   now?: () => number
+  /** Resolves once the instance this one replaces has finished writing the file. */
+  after?: Promise<unknown>
 }
 
 export class AppOrders {
@@ -118,6 +120,11 @@ export class AppOrders {
   constructor(private readonly host: AppOrdersHost) {
     this.file = path.join(host.dir, FILE)
     this.state = this.read()
+    if (host.after !== undefined) {
+      this.writes = host.after.then(() => {
+        this.state = this.read()
+      })
+    }
   }
 
   get(): OrdersState {
@@ -152,8 +159,10 @@ export class AppOrders {
     this.work()
   }
 
-  stop(): void {
+  /** Resolves once the writes under way have finished; nothing is written after them. */
+  stop(): Promise<void> {
     this.stopped = true
+    return this.writes.then(() => undefined)
   }
 
   /** An order made from the console here; returns its id. */

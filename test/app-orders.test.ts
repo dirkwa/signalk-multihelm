@@ -27,7 +27,12 @@ afterAll(() => {
 function orders(
   serverId: string,
   carryOut: (order: AppOrder) => Promise<void> = () => Promise.resolve(),
-  over: { now?: () => number; holds?: (order: AppOrder) => boolean; dir?: string } = {}
+  over: {
+    now?: () => number
+    holds?: (order: AppOrder) => boolean
+    dir?: string
+    after?: Promise<unknown>
+  } = {}
 ) {
   const done: AppOrder[] = []
   const dir = over.dir ?? path.join(root, String(++dirs))
@@ -41,7 +46,8 @@ function orders(
     },
     holds: over.holds ?? (() => false),
     error: () => undefined,
-    ...(over.now ? { now: over.now } : {})
+    ...(over.now ? { now: over.now } : {}),
+    ...(over.after ? { after: over.after } : {})
   })
   return { o, done, dir }
 }
@@ -153,20 +159,26 @@ describe('orders for the apps on any server', () => {
     expect(onDisk.orders[theirs]).toBeDefined()
   })
 
-  it('drops a write still under way when it stops', async () => {
+  it('starts writing only once the instance it replaces has stopped writing', async () => {
     const dir = path.join(root, 'cut')
-    const before = orders('salon', () => Promise.resolve(), { dir })
-    await before.o.start()
-    const late = before.o.add(install('port'))
-    before.o.stop()
-    const after = orders('salon', () => Promise.resolve(), { dir })
-    await after.o.start()
-    const theirs = await after.o.add(install('port'))
-    await late
-    const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'app-orders.json'), 'utf8')) as {
-      orders: Record<string, unknown>
+    let current = orders('salon', () => Promise.resolve(), { dir }).o
+    await current.start()
+    const kept = await current.add(install('port'))
+    for (let step = 0; step < 8; step++) {
+      const late = current.add(install('port'))
+      for (let i = 0; i < step; i++) {
+        await new Promise((r) => setImmediate(r))
+      }
+      const written = current.stop()
+      current = orders('salon', () => Promise.resolve(), { dir, after: written }).o
+      const theirs = await current.add(install('port'))
+      await late
+      const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'app-orders.json'), 'utf8')) as {
+        orders: Record<string, unknown>
+      }
+      expect(onDisk.orders[theirs]).toBeDefined()
+      expect(onDisk.orders[kept]).toBeDefined()
     }
-    expect(Object.keys(onDisk.orders)).toEqual([theirs])
   })
 
   it('keeps a peer’s result that came before its order', async () => {

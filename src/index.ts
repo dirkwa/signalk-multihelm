@@ -176,6 +176,7 @@ export default function (app: ServerAPI): Plugin {
   let runs = 0
   let apps: { local: LocalApps; overview: AppsOverview } | null = null
   let appOrders: AppOrders | null = null
+  let ordersWritten: Promise<unknown> = Promise.resolve()
 
   function localVesselSettings(): VesselSettings | null {
     const deltas = host.config?.baseDeltaEditor?.deltas
@@ -645,7 +646,8 @@ export default function (app: ServerAPI): Plugin {
         holds: (order) => appStore.holds(order),
         error: (msg) => {
           app.error(msg)
-        }
+        },
+        after: ordersWritten
       })
       const ordersHandle = mh.registerDataset(orders.dataset)
       appOrders = orders
@@ -908,7 +910,7 @@ export default function (app: ServerAPI): Plugin {
         clearInterval(placementTimer)
         placedPlugins.stop()
         placementHandle.unregister()
-        orders.stop()
+        ordersWritten = orders.stop()
         ordersHandle.unregister()
         planHandle.unregister()
         masterHandle.unregister()
