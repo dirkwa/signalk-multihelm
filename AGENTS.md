@@ -33,6 +33,11 @@ sets by hand on one server (see `README.md`).
 - `history-from-master.ts` — `MasterHistory`: on a member, a History API
   provider that reads the master's, registered only while the master has
   one.
+- `tracks-from-recorder.ts` — `RecorderTracks`: on a server where no other
+  plugin is a track provider, a Track API provider that reads the paired
+  server that records tracks (the master first, then by server id), with
+  the pairing token; read only. A peer whose only provider is Multihelm's
+  does not count, so no two servers serve each other.
 - `discovery.ts` — mDNS browse for `_signalk-http(s)._tcp`: one entry per
   instance name, its addresses ranked by whether they answer `/signalk`
   (`answersAt`, asked each minute), then by this server's networks, the

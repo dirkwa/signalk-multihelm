@@ -421,6 +421,20 @@ gone or has no history, and can be turned off per server in the plugin
 settings. The master records what it receives itself. It needs Signal K
 2.32.0 or later on the server that is not the master.
 
+## Tracks from the server that records them
+
+Run a track recorder such as the tracks plugin on one server only, on the
+master's list or on a chosen server, and every other server answers its own
+Track API from that server's, so a chartplotter such as Freeboard-SK shows
+the same track on every station. The master is asked first; where it
+records none, the first other paired server that does. On a chosen server
+the track stays in one place when the master changes, where on the master's
+list a new master starts a recording of its own. A server that records tracks
+itself keeps its own. Import and delete tracks on the server that records
+them: the others answer those as not supported. Clients that read the
+tracks plugin's v1 routes find the tracks on that server only. It needs
+Signal K 2.33.0 or later on both servers.
+
 ## How replication works
 
 - Each entry of a dataset carries a counter and the server that last changed

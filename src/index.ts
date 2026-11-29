@@ -38,7 +38,7 @@ import {
   ROUND_INTERVAL_MS
 } from './multihelm.js'
 import { PluginPlacement, UpSince, placedHere } from './placement.js'
-import { ROUTE_PREFIX, openStream } from './peer-client.js'
+import { ROUTE_PREFIX, callPeer, openStream } from './peer-client.js'
 import { registerRoutes } from './routes.js'
 import type { OwnAccessState } from './status.js'
 import { hasResourcesApi, resourceOfPath, resourcesDataset } from './resources-dataset.js'
@@ -56,6 +56,7 @@ import {
 } from './shared-data.js'
 import { SHARED_PLUGINS_DATASET, SHARED_PLUGINS_KEY, SharedPluginConfig } from './shared-config.js'
 import { MultihelmStore } from './store.js'
+import { RecorderTracks, hasTrackApi, recordsTracksHere } from './tracks-from-recorder.js'
 import { sourcePrioritiesFromSettings } from './source-priorities.js'
 import { vesselSettingsFromDeltas, type VesselSettings } from './vessel-settings.js'
 
@@ -344,6 +345,44 @@ export default function (app: ServerAPI): Plugin {
     }
   }
 
+  function serveRecordedTracks(mh: Multihelm): (() => void) | null {
+    if (!hasTrackApi(app)) {
+      return null
+    }
+    const here = app
+    const tracks = new RecorderTracks({
+      peers: () => mh.answeringPeers(),
+      masterId: () => mh.master()?.id ?? null,
+      get: (peer, target) => callPeer('GET', peer, target, peer.token),
+      recordsHere: () => recordsTracksHere(here),
+      selfContext: () => app.selfContext,
+      register: (provider) => {
+        app.registerTrackApiProvider(provider)
+      },
+      unregister: () => {
+        app.unregisterTrackApiProvider()
+      },
+      debug: (msg) => {
+        app.debug(msg)
+      }
+    })
+    const check = (): void => {
+      tracks.check().catch((error: unknown) => {
+        app.error(
+          `Multihelm: serving the tracks of another server: ${error instanceof Error ? error.message : String(error)}`
+        )
+      })
+    }
+    check()
+    const timer = setInterval(check, ROUND_INTERVAL_MS)
+    const stopStatus = mh.onStatusChanged(check)
+    return () => {
+      clearInterval(timer)
+      stopStatus()
+      tracks.stop()
+    }
+  }
+
   function publish(value: MultihelmProperty): void {
     app.emitPropertyValue(PROPERTY_NAME, value)
   }
@@ -597,6 +636,7 @@ export default function (app: ServerAPI): Plugin {
             sharer.stop()
           }
       const stopTaking = settings.takeSharedData !== false ? takeSharedData(mh) : null
+      const stopTracks = serveRecordedTracks(mh)
       publish({
         apiVersion: API_VERSION,
         registerDataset: (definition) => mh.registerDataset(definition),
@@ -926,6 +966,7 @@ export default function (app: ServerAPI): Plugin {
         stopResources?.()
         stopSharing()
         stopTaking?.()
+        stopTracks?.()
       }
       stopRoleStatus = mh.onStatusChanged(showRole)
       showRole()
