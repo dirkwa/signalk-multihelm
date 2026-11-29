@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import express from 'express'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { registerRoutes } from '../src/routes.js'
 import {
@@ -178,6 +178,42 @@ describe('orders for the apps on any server', () => {
       }
       expect(onDisk.orders[theirs]).toBeDefined()
       expect(onDisk.orders[kept]).toBeDefined()
+    }
+  })
+
+  it('holds the replacement until a rename under way has landed', async () => {
+    const dir = path.join(root, 'held')
+    const before = orders('salon', () => Promise.resolve(), { dir })
+    await before.o.start()
+    const rename = fs.promises.rename.bind(fs.promises)
+    let release = (): void => undefined
+    let renaming = (): void => undefined
+    const started = new Promise<void>((r) => (renaming = r))
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementationOnce(async (from, to) => {
+      renaming()
+      await new Promise<void>((r) => (release = r))
+      await rename(from, to)
+    })
+    try {
+      const old = before.o.add(install('port'))
+      await started
+      const written = before.o.stop()
+      const after = orders('salon', () => Promise.resolve(), { dir, after: written })
+      let added = false
+      const theirs = after.o.add(install('port')).then((id) => {
+        added = true
+        return id
+      })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(added).toBe(false)
+      release()
+      const [first, second] = await Promise.all([old, theirs])
+      const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'app-orders.json'), 'utf8')) as {
+        orders: Record<string, unknown>
+      }
+      expect(Object.keys(onDisk.orders).sort()).toEqual([first, second].sort())
+    } finally {
+      spy.mockRestore()
     }
   })
 
