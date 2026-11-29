@@ -7,7 +7,7 @@ import {
   RecorderTracks,
   TRACKS_PATH,
   hasTrackApi,
-  recordsTracks,
+  recordingProvider,
   recordsTracksHere,
   tracksQuery
 } from '../src/tracks-from-recorder.js'
@@ -84,7 +84,8 @@ describe('tracksQuery', () => {
       properties: ['navigation.speedOverGround'] as never,
       geometry: false
     }
-    expect(Object.fromEntries(new URLSearchParams(tracksQuery(request, SELF)))).toEqual({
+    expect(Object.fromEntries(new URLSearchParams(tracksQuery(request, SELF, 'tracks')))).toEqual({
+      provider: 'tracks',
       contexts: 'vessels.self,vessels.urn:mrn:imo:mmsi:244000002',
       from: '2026-11-30T06:00:00Z',
       to: '2026-11-30T12:00:00Z',
@@ -99,29 +100,43 @@ describe('tracksQuery', () => {
     })
   })
 
-  it('asks for every context where the request names none, and clips to a box unless told not to', () => {
-    const query = new URLSearchParams(
-      tracksQuery(
-        { from: iso('2026-11-30T06:00:00Z'), bbox: [4.1, 51.8, 4.6, 52.1], simplify: false },
-        SELF
-      )
-    )
-    expect(Object.fromEntries(query)).toEqual({
-      contexts: '*',
+  it('names no context for every context within a window, `*` without one, and clips only when asked to', () => {
+    const query = (request: TracksRequest) =>
+      Object.fromEntries(new URLSearchParams(tracksQuery(request, SELF, 'tracks')))
+    expect(
+      query({ from: iso('2026-11-30T06:00:00Z'), bbox: [4.1, 51.8, 4.6, 52.1], simplify: false })
+    ).toEqual({
+      provider: 'tracks',
       from: '2026-11-30T06:00:00Z',
       bbox: '4.1,51.8,4.6,52.1',
-      clip: 'true',
+      clip: 'false',
       simplify: 'false'
+    })
+    expect(
+      query({ to: iso('2026-11-30T12:00:00Z'), bbox: [4.1, 51.8, 4.6, 52.1], clip: true })
+    ).toEqual({
+      provider: 'tracks',
+      contexts: '*',
+      to: '2026-11-30T12:00:00Z',
+      bbox: '4.1,51.8,4.6,52.1',
+      clip: 'true'
     })
   })
 })
 
-describe('recordsTracks', () => {
-  it('counts any provider but a Multihelm serving another server', () => {
-    expect(recordsTracks(RECORDS)).toBe(true)
-    expect(recordsTracks({ 'signalk-multihelm': { isDefault: true } })).toBe(false)
-    expect(recordsTracks({})).toBe(false)
-    expect(recordsTracks(null)).toBe(false)
+describe('recordingProvider', () => {
+  it('takes the default provider, or the first other, but never a Multihelm serving another server', () => {
+    expect(recordingProvider(RECORDS)).toBe('tracks')
+    expect(
+      recordingProvider({ 'signalk-multihelm': { isDefault: true }, tracks: { isDefault: false } })
+    ).toBe('tracks')
+    expect(recordingProvider({ tracks: { isDefault: false }, other: { isDefault: true } })).toBe(
+      'other'
+    )
+    expect(recordingProvider({ tracks: {}, other: {} })).toBe('tracks')
+    expect(recordingProvider({ 'signalk-multihelm': { isDefault: true } })).toBeNull()
+    expect(recordingProvider({})).toBeNull()
+    expect(recordingProvider(null)).toBeNull()
   })
 })
 
@@ -166,12 +181,9 @@ describe('RecorderTracks', () => {
     await tracks.check()
     expect(state.registrations).toBe(1)
     const answer = await state.provider?.getTracks({ contexts: [SELF] as never })
-    expect(answer).toEqual({ from: 'b', path: `${TRACKS_PATH}?contexts=vessels.self` })
-    expect(state.requested.at(-1)).toEqual({
-      peer: 'b',
-      token: 'token-b',
-      path: `${TRACKS_PATH}?contexts=vessels.self`
-    })
+    const path = `${TRACKS_PATH}?provider=tracks&contexts=vessels.self`
+    expect(answer).toEqual({ from: 'b', path })
+    expect(state.requested.at(-1)).toEqual({ peer: 'b', token: 'token-b', path })
   })
 
   it('serves the tracks of the first other server that records them where the master does not', async () => {
@@ -185,8 +197,21 @@ describe('RecorderTracks', () => {
     await state.provider?.getTrackContexts({ from: iso('2026-11-30T06:00:00Z') })
     expect(state.requested.at(-1)).toMatchObject({
       peer: 'c',
-      path: `${TRACKS_PATH}/contexts?contexts=*&from=2026-11-30T06%3A00%3A00Z`
+      path: `${TRACKS_PATH}/contexts?provider=tracks&from=2026-11-30T06%3A00%3A00Z`
     })
+  })
+
+  it('asks only the recording provider of a server that still serves another server itself', async () => {
+    const { state, tracks } = fakeHost()
+    state.providers.set('a', {
+      'signalk-multihelm': { isDefault: true },
+      'signalk-questdb-tracks': { isDefault: false }
+    })
+    await tracks.check()
+    await state.provider?.getTracks({ contexts: [SELF] as never })
+    expect(state.requested.at(-1)?.path).toBe(
+      `${TRACKS_PATH}?provider=signalk-questdb-tracks&contexts=vessels.self`
+    )
   })
 
   it('serves none while this server records tracks itself', async () => {
@@ -217,13 +242,23 @@ describe('RecorderTracks', () => {
     expect(state.provider).toBeNull()
   })
 
-  it('keeps the server it serves while it does not answer once, not when it says it has no Track API', async () => {
+  it('keeps the server it serves while it fails to answer, not once it refuses', async () => {
     const { state, tracks } = fakeHost()
     state.providers.set('a', RECORDS)
     await tracks.check()
     state.providers.set('a', new Error('timeout after 30000 ms'))
     await tracks.check()
     expect(state.provider).not.toBeNull()
+    state.providers.set('a', new PeerHttpError(503, 'HTTP 503'))
+    await tracks.check()
+    expect(state.provider).not.toBeNull()
+    await state.provider?.getTracks({ contexts: [SELF] as never })
+    expect(state.requested.at(-1)?.path).toContain('provider=tracks')
+    state.providers.set('a', new PeerHttpError(401, 'HTTP 401'))
+    await tracks.check()
+    expect(state.provider).toBeNull()
+    state.providers.set('a', RECORDS)
+    await tracks.check()
     state.providers.set('a', new PeerHttpError(404, 'HTTP 404'))
     await tracks.check()
     expect(state.provider).toBeNull()

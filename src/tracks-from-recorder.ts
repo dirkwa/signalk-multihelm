@@ -22,6 +22,7 @@ export const TRACKS_PATH = '/signalk/v2/api/tracks'
 export const OWN_PROVIDER_ID = 'signalk-multihelm'
 const HTTP_BAD_REQUEST = 400
 const HTTP_NOT_FOUND = 404
+const HTTP_SERVER_ERROR = 500
 
 export interface RecorderTracksHost {
   /** The paired servers that answered lately, with their pairing token. */
@@ -37,15 +38,21 @@ export interface RecorderTracksHost {
   debug: (msg: string) => void
 }
 
-/** The request back as the Track API query the recording server parses, its own vessel named `self`. */
-export function tracksQuery(request: TracksRequest, selfContext: string): string {
-  const params = new URLSearchParams()
-  params.set(
-    'contexts',
-    request.contexts === undefined
-      ? '*'
-      : request.contexts.map((c) => (c === selfContext ? 'vessels.self' : c)).join(',')
-  )
+/**
+ * The request back as the Track API query the recording server parses, for
+ * one provider there, its own vessel named `self`.
+ */
+export function tracksQuery(request: TracksRequest, selfContext: string, provider: string): string {
+  const params = new URLSearchParams({ provider })
+  if (request.contexts !== undefined) {
+    params.set(
+      'contexts',
+      request.contexts.map((c) => (c === selfContext ? 'vessels.self' : c)).join(',')
+    )
+  } else if (request.from === undefined) {
+    // Within a window every context goes unnamed, as Signal K 2.33.0 knows no `*`.
+    params.set('contexts', '*')
+  }
   if (request.from !== undefined) {
     params.set('from', request.from.toString())
   }
@@ -57,7 +64,8 @@ export function tracksQuery(request: TracksRequest, selfContext: string): string
   }
   if (request.bbox !== undefined) {
     params.set('bbox', request.bbox.join(','))
-    params.set('clip', String(request.clip !== false))
+    // Unset only from Signal K 2.33.0, which returns matching tracks whole.
+    params.set('clip', String(request.clip === true))
   }
   if (request.resolution !== undefined) {
     params.set('resolution', request.resolution.toString())
@@ -82,13 +90,26 @@ export function tracksQuery(request: TracksRequest, selfContext: string): string
   return params.toString()
 }
 
-/** Whether a `_providers` answer names a track provider other than a Multihelm serving another's. */
-export function recordsTracks(providers: unknown): boolean {
+function isDefault(info: unknown): boolean {
   return (
-    typeof providers === 'object' &&
-    providers !== null &&
-    Object.keys(providers).some((id) => id !== OWN_PROVIDER_ID)
+    typeof info === 'object' &&
+    info !== null &&
+    (info as { isDefault?: unknown }).isDefault === true
   )
+}
+
+/**
+ * Of a `_providers` answer, the track provider that records: the default
+ * unless it is a Multihelm serving another server, otherwise the first other.
+ */
+export function recordingProvider(providers: unknown): string | null {
+  if (typeof providers !== 'object' || providers === null) {
+    return null
+  }
+  const [first] = Object.entries(providers)
+    .filter(([id]) => id !== OWN_PROVIDER_ID)
+    .sort(([, a], [, b]) => Number(isDefault(b)) - Number(isDefault(a)))
+  return first?.[0] ?? null
 }
 
 /** What of the server's API tells which plugins provide tracks here. */
@@ -124,9 +145,9 @@ export async function recordsTracksHere(app: TrackApiHere): Promise<boolean> {
   return registered.includes(true)
 }
 
-/** Whether a peer's Track API answered for certain, rather than not at all. */
-function answered(error: unknown): boolean {
-  return error instanceof PeerHttpError
+/** Whether a peer's Track API refused for certain, rather than failed or did not answer. */
+function refused(error: unknown): boolean {
+  return error instanceof PeerHttpError && error.status < HTTP_SERVER_ERROR
 }
 
 /** Of track ids, one the recording server cannot hold: 400 for a malformed id, 404 for none. */
@@ -137,16 +158,20 @@ function notThere(error: unknown): boolean {
   )
 }
 
+interface Recorder {
+  peer: SharingPeer
+  /** Its track provider, the only one there asked, so no Multihelm there passes a request on. */
+  provider: string
+}
+
 export class RecorderTracks {
-  private recorder: SharingPeer | null = null
+  private recorder: Recorder | null = null
   private registered = false
   /** Only the latest check may act on its answer; stop() outdates every check in flight. */
   private latestCheck = 0
   private readonly provider: TrackProvider = {
-    getTracks: (request) =>
-      this.read<TracksResponse>(`?${tracksQuery(request, this.host.selfContext())}`),
-    getTrackContexts: (request) =>
-      this.read<Context[]>(`/contexts?${tracksQuery(request, this.host.selfContext())}`),
+    getTracks: (request) => this.read<TracksResponse>('', request),
+    getTrackContexts: (request) => this.read<Context[]>('/contexts', request),
     getTrack: (id) =>
       this.read<TrackFeature>(`/${encodeURIComponent(id)}`).catch((error: unknown) => {
         if (notThere(error)) {
@@ -169,8 +194,13 @@ export class RecorderTracks {
       this.withdraw()
       return
     }
-    if (recorder.id !== this.recorder?.id) {
-      this.host.debug(`Multihelm: serving the tracks ${recorder.name} records`)
+    if (
+      recorder.peer.id !== this.recorder?.peer.id ||
+      recorder.provider !== this.recorder.provider
+    ) {
+      this.host.debug(
+        `Multihelm: serving the tracks ${recorder.peer.name} records with ${recorder.provider}`
+      )
     }
     this.recorder = recorder
     if (!this.registered) {
@@ -195,21 +225,22 @@ export class RecorderTracks {
 
   /**
    * The master if it records tracks, otherwise the first other server that
-   * does. One that records them now and does not answer this time stays it.
+   * does. One that records them now stays it while it fails to answer.
    */
-  private async findRecorder(): Promise<SharingPeer | null> {
+  private async findRecorder(): Promise<Recorder | null> {
     const master = this.host.masterId()
     const peers = [...this.host.peers()].sort(
       (a, b) => Number(b.id === master) - Number(a.id === master) || a.id.localeCompare(b.id)
     )
     for (const peer of peers) {
       try {
-        if (recordsTracks(await this.host.get(peer, `${TRACKS_PATH}/_providers`))) {
-          return peer
+        const provider = recordingProvider(await this.host.get(peer, `${TRACKS_PATH}/_providers`))
+        if (provider !== null) {
+          return { peer, provider }
         }
       } catch (error) {
-        if (!answered(error) && peer.id === this.recorder?.id) {
-          return peer
+        if (!refused(error) && peer.id === this.recorder?.peer.id) {
+          return this.recorder
         }
         this.host.debug(
           `Multihelm: cannot ask ${peer.name} for its tracks: ${error instanceof Error ? error.message : String(error)}`
@@ -219,11 +250,15 @@ export class RecorderTracks {
     return null
   }
 
-  private async read<T>(query: string): Promise<T> {
+  private async read<T>(route: string, request?: TracksRequest): Promise<T> {
     const recorder = this.recorder
     if (recorder === null) {
       throw new Error('no paired server records tracks')
     }
-    return (await this.host.get(recorder, `${TRACKS_PATH}${query}`)) as T
+    const query =
+      request === undefined
+        ? ''
+        : `?${tracksQuery(request, this.host.selfContext(), recorder.provider)}`
+    return (await this.host.get(recorder.peer, `${TRACKS_PATH}${route}${query}`)) as T
   }
 }
