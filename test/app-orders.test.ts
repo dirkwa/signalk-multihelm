@@ -165,7 +165,7 @@ describe('orders for the apps on any server', () => {
     await current.start()
     const kept = await current.add(install('port'))
     for (let step = 0; step < 8; step++) {
-      const late = current.add(install('port'))
+      const late = current.add(install('port')).catch(() => undefined)
       for (let i = 0; i < step; i++) {
         await new Promise((r) => setImmediate(r))
       }
@@ -215,6 +215,14 @@ describe('orders for the apps on any server', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+
+  it('refuses an order it could not save before it stopped', async () => {
+    const { o } = orders('salon', () => Promise.resolve(), { dir: path.join(root, 'refused') })
+    await o.start()
+    const late = o.add(install('port'))
+    void o.stop()
+    await expect(late).rejects.toThrow(/stopped before this was saved/)
   })
 
   it('keeps a peer’s result that came before its order', async () => {

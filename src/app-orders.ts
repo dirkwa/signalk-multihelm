@@ -264,7 +264,9 @@ export class AppOrders {
     }
     this.working = this.carryOutWaiting()
       .catch((error: unknown) => {
-        this.host.error(`Multihelm: app orders: ${errorText(error)}`)
+        if (!this.stopped) {
+          this.host.error(`Multihelm: app orders: ${errorText(error)}`)
+        }
       })
       .finally(() => {
         this.working = null
@@ -364,7 +366,7 @@ export class AppOrders {
     // A stopped instance may still finish an order; the one that replaced it owns the file.
     if (this.stopped) {
       await fs.promises.rm(tmp, { force: true })
-      return
+      throw new Error('Multihelm stopped before this was saved; try again.')
     }
     await fs.promises.rename(tmp, this.file)
     this.state = state
