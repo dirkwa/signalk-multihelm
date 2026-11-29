@@ -117,7 +117,7 @@ describe('orders for the apps on any server', () => {
     const held = await before.o.add(install('salon'))
     const lost = await before.o.add({ ...install('salon'), name: 'buddy-boat-list' })
     await new Promise((r) => setTimeout(r, 20))
-    before.o.stop()
+    void before.o.stop()
     expect(before.o.get().results[held]?.state).toBe('running')
     fs.writeFileSync(
       path.join(dir, 'app-orders.json'),
@@ -147,7 +147,7 @@ describe('orders for the apps on any server', () => {
     await before.o.start()
     await before.o.add(install('salon'))
     await new Promise((r) => setTimeout(r, 20))
-    before.o.stop()
+    void before.o.stop()
     const after = orders('salon', () => Promise.resolve(), { dir })
     await after.o.start()
     const theirs = await after.o.add(install('port'))
