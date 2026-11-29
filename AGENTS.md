@@ -25,9 +25,9 @@ sets by hand on one server (see `README.md`).
   server by that no known CA vouches for; peers keep it as `ca`.
 - `routes.ts` — readonly `hello`/`manifest`/`file`/`shared-data`/`installed`
   and `master/*` via `router.access`; admin `status`, `peers`, `paired-by`,
-  `run`, `master-plugins`, `shared-plugins`, `apps`, `apps/hidden`, `plan/<id>`,
-  `master`. `hello`
-  notes the server asking, from its query.
+  `run`, `master-plugins`, `shared-plugins`, `apps`, `apps/hidden`,
+  `plan/<id>`, `master`, `app-orders`. `hello` notes the server asking,
+  from its query.
 - `master-proxy.ts` — `MasterProxy`: on a member, serves the master's GET
   answers under the prefixes plugins registered, with the pairing token.
 - `history-from-master.ts` — `MasterHistory`: on a member, a History API
@@ -107,9 +107,17 @@ sets by hand on one server (see `README.md`).
   `/skServer/webapps` with the own admin token (kept a minute) and serves
   them to peers at `installed`, with each plugin's true-or-false
   `multihelm…` settings (how the charts provider shares charts);
-  `AppsOverview` reads every answering peer's and `compareApps` lists what is missing here, in another version, or off
-  here, leaving out what the user set aside on this server
+  `AppsOverview` reads every answering peer's and `compareApps` lists what
+  is missing here, in another version, or off here, leaving out what the user set aside on this server
   (`hidden-apps.json`). The console installs through the App Store's route.
+- `app-orders.ts` — the `signalk-multihelm/app-orders` dataset: one entry
+  per order (`order-<id>`: install, remove or restart, for one server) and
+  per result (`result-<id>`, written only by that server), so orders made
+  at the same time on two servers never overwrite each other. `AppOrders`
+  carries out this server's orders one at a time, oldest first, through
+  `OwnAppStore` (the App Store routes with the own admin token; done when
+  the install log or the package on disk says so). A restart is recorded as
+  done before it is made, so it is not made again after it.
 - `configpanel/` — the settings panel the admin UI shows in place of the
   schema form (Module Federation, `vite.panel.config.ts`): the master
   setting, Multihelm's own access request and a link to the console;
@@ -145,10 +153,11 @@ sets by hand on one server (see `README.md`).
   own React, as it runs on its own page; `view.ts` holds what can be tested
   without a browser. Pairing (`Pairing.tsx`), the plugin lists
   (`PluginLists.tsx`), the apps overview (`Apps.tsx`) and who does what
-  for the boat (`WhoDoesWhat.tsx`, from the plan and the apps report) live
-  here, editors open in a modal `Sheet`. **Settings** on a server's card writes that server's
-  plan entry through `PUT plan/<id>`; **Make master** chooses that server
-  through `PUT master`.
+  for the boat (`WhoDoesWhat.tsx`, from the plan and the apps report) and
+  each server's apps (`ServerApps.tsx`, orders through `POST app-orders`)
+  live here, editors open in a modal `Sheet`. **Settings** on a server's
+  card writes that server's plan entry through `PUT plan/<id>`; **Make
+  master** chooses that server through `PUT master`.
 
 ## Contracts other software depends on
 

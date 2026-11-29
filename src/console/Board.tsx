@@ -17,7 +17,9 @@ import {
   stateText,
   type Attention,
   type InstalledPlugin,
-  type ServerColumn
+  type SentOrders,
+  type ServerColumn,
+  unlisted
 } from './view.js'
 import { Apps } from './Apps.js'
 import { BASE, errorText, send } from './http.js'
@@ -25,7 +27,8 @@ import { AddServer, forget, pair, unpair } from './Pairing.js'
 import { PlacementCard, PlacementEditor } from './Placement.js'
 import { PluginListCard, PluginListEditor, type ListName } from './PluginLists.js'
 import { ServerSettings } from './ServerSettings.js'
-import { WhoDoesWhat } from './WhoDoesWhat.js'
+import { ServerApps } from './ServerApps.js'
+import { useServerApps, WhoDoesWhat } from './WhoDoesWhat.js'
 
 const STATUS_URL = '/plugins/signalk-multihelm/status'
 const PLUGINS_URL = '/skServer/plugins'
@@ -119,8 +122,15 @@ function useNow(): number {
 export function Board() {
   const status = usePolled(STATUS_URL, STATUS_POLL_MS, asStatus)
   const plugins = usePolled(PLUGINS_URL, PLUGINS_POLL_MS, installedPlugins)
+  const serverApps = useServerApps()
   const now = useNow()
   const [editing, setEditing] = useState<ServerColumn | null>(null)
+  const [appsOf, setAppsOf] = useState<ServerColumn | null>(null)
+  const [sentOrders, setSentOrders] = useState<SentOrders>({})
+  const listedOrders = status.value?.appOrders
+  useEffect(() => {
+    setSentOrders((was) => unlisted(was, listedOrders))
+  }, [listedOrders])
   const [editingList, setEditingList] = useState<ListName | 'placement' | null>(null)
   // What was just saved stands until a status read made after the save has it.
   const [saved, setSaved] = useState<SavedEdits>({})
@@ -198,6 +208,13 @@ export function Board() {
             edit={() => {
               setEditing(column)
             }}
+            {...(s.appOrders !== undefined && s.takesAppOrders?.includes(column.id) === true
+              ? {
+                  openApps: () => {
+                    setAppsOf(column)
+                  }
+                }
+              : {})}
             {...(offersMaster(column, columns)
               ? {
                   choose: async () => {
@@ -219,6 +236,8 @@ export function Board() {
         <WhoDoesWhat
           columns={columns}
           plan={s.plan}
+          apps={serverApps.apps}
+          error={serverApps.error}
           edit={(column) => {
             setEditing(column)
           }}
@@ -280,6 +299,25 @@ export function Board() {
           }}
           close={() => {
             setEditingList(null)
+          }}
+        />
+      )}
+      {appsOf && (
+        <ServerApps
+          key={appsOf.id}
+          column={columns.find((c) => c.id === appsOf.id) ?? appsOf}
+          columns={columns}
+          apps={serverApps.apps}
+          orders={s.appOrders}
+          sent={sentOrders}
+          accepted={(id, name) => {
+            setSentOrders((was) => ({ ...was, [id]: { server: appsOf.id, name } }))
+          }}
+          ordered={() => {
+            status.reload()
+          }}
+          close={() => {
+            setAppsOf(null)
           }}
         />
       )}
@@ -381,6 +419,8 @@ interface ServerCardProps {
   edit: () => void
   /** Makes this server the boat's master; offered only when set. */
   choose?: () => Promise<void>
+  /** Opens what is installed there; offered only when the console can order apps. */
+  openApps?: () => void
 }
 
 function ServerCard({
@@ -390,7 +430,8 @@ function ServerCard({
   installed,
   plan,
   edit,
-  choose
+  choose,
+  openApps
 }: ServerCardProps) {
   return (
     <article className={`server state-${column.state}${column.here ? ' here' : ''}`}>
@@ -426,6 +467,11 @@ function ServerCard({
         {plan && (
           <button type="button" className="button" onClick={edit}>
             Settings
+          </button>
+        )}
+        {openApps && !column.oneWay && (
+          <button type="button" className="button" onClick={openApps}>
+            Apps
           </button>
         )}
         {choose && (
