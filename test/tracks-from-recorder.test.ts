@@ -292,6 +292,36 @@ describe('RecorderTracks', () => {
     await expect(state.provider?.getTrack?.(id)).rejects.toThrow('HTTP 500')
   })
 
+  it('asks every server at once', async () => {
+    const { state, tracks } = fakeHost()
+    state.providers.set('a', RECORDS)
+    let release = (): void => undefined
+    state.hold = new Promise((resolve) => {
+      release = resolve
+    })
+    const checking = tracks.check()
+    await Promise.resolve()
+    expect(state.requested.map((r) => r.peer).sort()).toEqual(['a', 'b'])
+    release()
+    await checking
+    expect(state.provider).not.toBeNull()
+  })
+
+  it('runs a check asked for while one runs after it, rather than throw that one away', async () => {
+    const { state, tracks } = fakeHost()
+    state.providers.set('a', RECORDS)
+    let release = (): void => undefined
+    state.hold = new Promise((resolve) => {
+      release = resolve
+    })
+    const first = tracks.check()
+    const second = tracks.check()
+    release()
+    await Promise.all([first, second])
+    expect(state.registrations).toBe(1)
+    expect(state.requested.filter((r) => r.path.endsWith('/_providers'))).toHaveLength(4)
+  })
+
   it('does not register for a check that stop() outdated', async () => {
     const { state, tracks } = fakeHost()
     state.providers.set('a', RECORDS)

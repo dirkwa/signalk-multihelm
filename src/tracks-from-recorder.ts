@@ -167,8 +167,11 @@ interface Recorder {
 export class RecorderTracks {
   private recorder: Recorder | null = null
   private registered = false
-  /** Only the latest check may act on its answer; stop() outdates every check in flight. */
-  private latestCheck = 0
+  private checking: Promise<void> | null = null
+  /** A check was asked for while one ran, so it runs once more. */
+  private again = false
+  /** stop() outdates the check in flight. */
+  private runs = 0
   private readonly provider: TrackProvider = {
     getTracks: (request) => this.read<TracksResponse>('', request),
     getTrackContexts: (request) => this.read<Context[]>('/contexts', request),
@@ -183,14 +186,47 @@ export class RecorderTracks {
 
   constructor(private readonly host: RecorderTracksHost) {}
 
-  /** Serves the tracks of the server that records them, while this one records none. */
-  async check(): Promise<void> {
-    const thisCheck = ++this.latestCheck
-    const [here, recorder] = await Promise.all([this.host.recordsHere(), this.findRecorder()])
-    if (thisCheck !== this.latestCheck) {
-      return
+  /**
+   * Serves the tracks of the server that records them, while this one records
+   * none. One asked for while another runs follows it, rather than outdate
+   * it: peers slow to answer would otherwise outdate every check in turn.
+   */
+  check(): Promise<void> {
+    if (this.checking) {
+      this.again = true
+      return this.checking
     }
-    if (here || recorder === null) {
+    this.checking = this.checkUntilSettled().finally(() => {
+      this.checking = null
+    })
+    return this.checking
+  }
+
+  stop(): void {
+    this.runs++
+    this.again = false
+    this.withdraw()
+  }
+
+  private async checkUntilSettled(): Promise<void> {
+    const run = this.runs
+    do {
+      const [here, recorder] = await Promise.all([this.host.recordsHere(), this.findRecorder()])
+      if (run !== this.runs) {
+        return
+      }
+      this.follow(here ? null : recorder)
+    } while (this.askedAgain())
+  }
+
+  private askedAgain(): boolean {
+    const again = this.again
+    this.again = false
+    return again
+  }
+
+  private follow(recorder: Recorder | null): void {
+    if (recorder === null) {
       this.withdraw()
       return
     }
@@ -209,11 +245,6 @@ export class RecorderTracks {
     }
   }
 
-  stop(): void {
-    this.latestCheck++
-    this.withdraw()
-  }
-
   private withdraw(): void {
     this.recorder = null
     if (this.registered) {
@@ -225,27 +256,35 @@ export class RecorderTracks {
 
   /**
    * The master if it records tracks, otherwise the first other server that
-   * does. One that records them now stays it while it fails to answer.
+   * does, all asked at once. One that records them now stays it while it
+   * fails to answer.
    */
   private async findRecorder(): Promise<Recorder | null> {
     const master = this.host.masterId()
     const peers = [...this.host.peers()].sort(
       (a, b) => Number(b.id === master) - Number(a.id === master) || a.id.localeCompare(b.id)
     )
-    for (const peer of peers) {
-      try {
-        const provider = recordingProvider(await this.host.get(peer, `${TRACKS_PATH}/_providers`))
-        if (provider !== null) {
-          return { peer, provider }
-        }
-      } catch (error) {
-        if (!refused(error) && peer.id === this.recorder?.peer.id) {
-          return this.recorder
-        }
-        this.host.debug(
-          `Multihelm: cannot ask ${peer.name} for its tracks: ${error instanceof Error ? error.message : String(error)}`
+    const answers = await Promise.all(
+      peers.map((peer) =>
+        this.host.get(peer, `${TRACKS_PATH}/_providers`).then(
+          (providers) => ({ peer, provider: recordingProvider(providers) }),
+          (error: unknown) => ({ peer, error })
         )
+      )
+    )
+    for (const answer of answers) {
+      if (!('error' in answer)) {
+        if (answer.provider !== null) {
+          return { peer: answer.peer, provider: answer.provider }
+        }
+        continue
       }
+      if (!refused(answer.error) && answer.peer.id === this.recorder?.peer.id) {
+        return this.recorder
+      }
+      this.host.debug(
+        `Multihelm: cannot ask ${answer.peer.name} for its tracks: ${answer.error instanceof Error ? answer.error.message : String(answer.error)}`
+      )
     }
     return null
   }
