@@ -394,8 +394,10 @@ export const SETTLE_MS = 15 * 60_000
 const POLL_MS = 3_000
 
 export interface OwnAppStoreHost {
-  /** Multihelm's admin token on this server; null while it waits for approval. */
+  /** Multihelm's admin token on this server; null while it has none. */
   token: () => Promise<string | null>
+  /** Why `token` gave none. */
+  withoutToken: () => string
   ownUrl: () => string
   /** The version installed in the server's own folder, or null. */
   installedVersion: (name: string) => string | null
@@ -428,9 +430,7 @@ export class OwnAppStore {
   async carryOut(order: AppOrder): Promise<void> {
     const token = await this.host.token()
     if (token === null) {
-      throw new Error(
-        "Multihelm's admin access on this server waits for approval under Security -> Access Requests."
-      )
+      throw new Error(this.host.withoutToken())
     }
     const base = `${this.host.ownUrl()}/skServer`
     if (order.action === 'restart') {

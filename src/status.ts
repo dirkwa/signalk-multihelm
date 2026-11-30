@@ -12,13 +12,17 @@ import type { ServerPlan } from './plan.js'
 import type { PairedServer } from './store.js'
 
 /**
- * This server's own admin access request, which a server needs to write the
- * master's vessel settings and to switch the plugins that run on the master;
- * null while none waits or was denied. `request` is its identifier, so the
- * panel can approve it.
+ * What keeps Multihelm from its admin access on this server, which it needs
+ * to write the master's vessel settings, switch the plugins that run on the
+ * master, and read, install and remove apps; null while nothing does.
+ * `request` is the identifier of the request waiting for approval, `error`
+ * why this server could not be asked.
  */
 export type OwnAccessState =
-  { state: 'waiting-approval'; request: string } | { state: 'denied' } | null
+  | { state: 'waiting-approval'; request: string }
+  | { state: 'denied' }
+  | { state: 'failing'; error: string }
+  | null
 
 /** A server that paired with this one; online while it asked within the last rounds. */
 export type PairedByInfo = PairedServer & { online: boolean }

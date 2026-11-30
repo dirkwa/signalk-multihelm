@@ -7,6 +7,7 @@ import { PLAN_DATASET } from '../src/plan.js'
 import { RESOURCES_DATASET } from '../src/resources-dataset.js'
 import { PLUGIN_CONFIG_DATASET, SHARED_PLUGINS_DATASET } from '../src/shared-config.js'
 import {
+  appsUnknown,
   attention,
   consoleRoleNotice,
   installedPlugins,
@@ -395,6 +396,79 @@ describe('the console board', () => {
 
   it('lists nothing when all is well', () => {
     expect(attention(status({ peers: [port], master: port }), [])).toEqual([])
+  })
+
+  it('offers to ask again for the admin access here that was denied or could not be asked for', () => {
+    const own = (ownAccess: Status['ownAccess']) =>
+      attention(status({ peers: [port], master: port, ownAccess }), []).map((a) => [
+        a.tone,
+        a.text,
+        a.askAgain
+      ])
+    expect(own({ state: 'denied' })).toEqual([
+      [
+        'danger',
+        "Admin access to this server was denied, so Multihelm cannot write here, nor read, install or remove this server's apps. Ask again, then approve it under Security → Access Requests.",
+        true
+      ]
+    ])
+    expect(own({ state: 'failing', error: 'connect ECONNREFUSED 127.0.0.1:3000' })).toEqual([
+      [
+        'danger',
+        'Multihelm cannot ask this server for admin access: connect ECONNREFUSED 127.0.0.1:3000',
+        true
+      ]
+    ])
+  })
+
+  it('says why the apps of a server are not known, and what to do there', () => {
+    const [here, there] = serverColumns(status({ peers: [port], master: port }))
+    if (here === undefined || there === undefined) {
+      throw new Error('two columns expected')
+    }
+    expect(appsUnknown(there, undefined)).toEqual({
+      text: 'What is installed on flybridge-port is not known here yet; it shows once flybridge-port answers.',
+      noOrders: false
+    })
+    expect(appsUnknown(there, { error: 'it runs an older Multihelm' })).toEqual({
+      text: 'What is installed on flybridge-port could not be read: it runs an older Multihelm.',
+      noOrders: false
+    })
+    expect(
+      appsUnknown(there, {
+        error: 'x',
+        access: { state: 'waiting-approval', request: 'signalk-multihelm-self-p' }
+      })
+    ).toEqual({
+      text: 'flybridge-port cannot read, install or remove its apps, nor restart Signal K, until its admin access to itself is approved: under Security → Access Requests there, approve signalk-multihelm-self-p.',
+      link: { href: 'http://192.0.2.10/admin/#/security/access/requests', text: 'Approve there' },
+      noOrders: true
+    })
+    expect(appsUnknown(there, { access: { state: 'denied' } })).toEqual({
+      text: 'flybridge-port cannot read, install or remove its apps, nor restart Signal K: its admin access to itself was denied there. Ask for it again in Multihelm on flybridge-port, then approve it there under Security → Access Requests.',
+      link: {
+        href: 'http://192.0.2.10/signalk-multihelm/',
+        text: 'Open Multihelm on flybridge-port'
+      },
+      noOrders: true
+    })
+    expect(appsUnknown(here, { access: { state: 'denied' } })).toMatchObject({
+      text: expect.stringMatching(/was denied\. Ask for it again, then approve it/) as unknown,
+      askAgain: true,
+      noOrders: true
+    })
+    expect(appsUnknown(here, { access: { state: 'denied' } })).not.toHaveProperty('link')
+    expect(appsUnknown(here, { access: { state: 'waiting-approval', request: 'r' } }).link).toEqual(
+      { href: '/admin/#/security/access/requests', text: 'Approve' }
+    )
+    expect(appsUnknown(there, { access: { state: 'failing', error: 'timeout' } })).toEqual({
+      text: 'flybridge-port cannot read, install or remove its apps, nor restart Signal K: it cannot ask itself for admin access (timeout).',
+      link: {
+        href: 'http://192.0.2.10/signalk-multihelm/',
+        text: 'Open Multihelm on flybridge-port'
+      },
+      noOrders: true
+    })
   })
 
   it('sends a server not paired yet to pairing, and keeps the other notices', () => {

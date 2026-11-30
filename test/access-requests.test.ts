@@ -8,7 +8,7 @@ import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { MasterControlAccess } from '../src/master-control.js'
-import { OwnServerAccess } from '../src/own-access.js'
+import { OwnServerAccess, withoutAccess } from '../src/own-access.js'
 import { PeerHttpError, pollAccess } from '../src/peer-client.js'
 import { MultihelmStore } from '../src/store.js'
 
@@ -28,7 +28,9 @@ describe('an access request the server has forgotten', () => {
       res.status(202).json({ state: 'PENDING', href })
     })
     app.get('/signalk/v1/requests/:id', (req, res) => {
-      if (known.has(req.path)) {
+      if (req.params.id === 'refused') {
+        res.json({ state: 'COMPLETED', accessRequest: { permission: 'DENIED' } })
+      } else if (known.has(req.path)) {
         res.json({ state: 'PENDING', href: req.path })
       } else if (req.params.id === 'missing') {
         res.sendStatus(404)
@@ -128,5 +130,87 @@ describe('an access request the server has forgotten', () => {
     expect(await access.token()).toBeNull()
     expect(access.waitingForApproval()).toBe(true)
     expect(store.loadOwnAccess().requestHref).toBe('/signalk/v1/requests/broken')
+  })
+
+  it('is asked for again when the user says so after denying it', async () => {
+    const store = new MultihelmStore(path.join(dir, 'refused'))
+    store.saveOwnAccess({
+      token: '',
+      requestHref: '/signalk/v1/requests/refused',
+      state: 'waiting-approval'
+    })
+    const access = new OwnServerAccess({
+      store,
+      serverId: 'backup',
+      ownUrl: () => url,
+      debug: () => undefined
+    })
+    expect(await access.token()).toBeNull()
+    expect(access.state()).toEqual({ state: 'denied' })
+    expect(await access.token()).toBeNull()
+    expect(access.state()).toEqual({ state: 'denied' })
+    expect(await access.askAgain()).toBeNull()
+    expect(access.state()).toEqual({
+      state: 'waiting-approval',
+      request: 'signalk-multihelm-self-backup'
+    })
+    expect(known.has(store.loadOwnAccess().requestHref ?? '')).toBe(true)
+  })
+})
+
+describe('a server that cannot be asked for access', () => {
+  it('says why until it answers', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'multihelm-unasked-'))
+    const closed = http.createServer()
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve))
+    const port = (closed.address() as AddressInfo).port
+    await new Promise<void>((resolve) =>
+      closed.close(() => {
+        resolve()
+      })
+    )
+    let ownUrl = `http://127.0.0.1:${String(port)}`
+    const access = new OwnServerAccess({
+      store: new MultihelmStore(dir),
+      serverId: 'backup',
+      ownUrl: () => ownUrl,
+      debug: () => undefined
+    })
+    expect(access.state()).toBeNull()
+    expect(await access.token()).toBeNull()
+    expect(access.state()).toEqual({
+      state: 'failing',
+      error: expect.stringContaining('ECONNREFUSED') as unknown
+    })
+    const app = express()
+    app.post('/signalk/v1/access/requests', (_req, res) => {
+      res.status(202).json({ state: 'PENDING', href: '/signalk/v1/requests/1' })
+    })
+    const server = http.createServer(app)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    ownUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
+    try {
+      expect(await access.askAgain()).toBeNull()
+      expect(access.state()).toEqual({
+        state: 'waiting-approval',
+        request: 'signalk-multihelm-self-backup'
+      })
+    } finally {
+      server.close()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('without its admin access', () => {
+  it('says what keeps it and what to do', () => {
+    expect(withoutAccess({ state: 'waiting-approval', request: 'signalk-multihelm-self-a' })).toBe(
+      "Multihelm's admin access on this server waits for approval under Security -> Access Requests (signalk-multihelm-self-a)."
+    )
+    expect(withoutAccess({ state: 'denied' })).toMatch(/was denied; ask for it again/)
+    expect(withoutAccess({ state: 'failing', error: 'timeout' })).toBe(
+      'Multihelm cannot ask this server for admin access: timeout'
+    )
+    expect(withoutAccess(null)).toBe('Multihelm has no admin access on this server yet.')
   })
 })

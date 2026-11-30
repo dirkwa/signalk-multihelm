@@ -15,12 +15,14 @@ import {
   isPackageName,
   isVersion,
   parseInstalled,
+  parseNoAccess,
   peerApps,
   type InstalledApp
 } from '../src/installed-apps.js'
 import { Multihelm } from '../src/multihelm.js'
 import { ROUTE_PREFIX } from '../src/peer-client.js'
 import { registerRoutes } from '../src/routes.js'
+import type { OwnAccessState } from '../src/status.js'
 import { MultihelmStore } from '../src/store.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihelm-apps-'))
@@ -245,6 +247,24 @@ describe('the apps on the servers of the boat', () => {
     ).toEqual([{ multihelmLocalCopy: true }, undefined])
   })
 
+  it('takes from a peer only a reason it could have given', () => {
+    const answer = (access: unknown) => JSON.stringify({ error: 'x', access })
+    expect(parseNoAccess(answer({ state: 'denied', extra: 1 }))).toEqual({ state: 'denied' })
+    expect(parseNoAccess(answer({ state: 'waiting-approval', request: 'r' }))).toEqual({
+      state: 'waiting-approval',
+      request: 'r'
+    })
+    expect(parseNoAccess(answer({ state: 'failing', error: 'e' }))).toEqual({
+      state: 'failing',
+      error: 'e'
+    })
+    expect(parseNoAccess(answer({ state: 'waiting-approval' }))).toBeNull()
+    expect(parseNoAccess(answer({ state: 'failing', error: 'e'.repeat(301) }))).toBeNull()
+    expect(parseNoAccess(answer({ state: 'granted' }))).toBeNull()
+    expect(parseNoAccess(answer(null))).toBeNull()
+    expect(parseNoAccess('not json')).toBeNull()
+  })
+
   it('compares nothing while this server cannot read its own apps', () => {
     const report = compareApps(null, [{ name: 'USVMAIN', apps: [app('buddy', '0.4.0')] }], [])
     expect(report.here).toMatch(/cannot read its own apps/)
@@ -255,12 +275,20 @@ describe('the apps on the servers of the boat', () => {
     let own: { server: http.Server; url: string }
     let member: { server: http.Server; url: string }
     let waiting: { server: http.Server; url: string }
+    let denied: { server: http.Server; url: string }
     let old: { server: http.Server; url: string }
+    let older: { server: http.Server; url: string }
     let reads = 0
     const multihelms: Multihelm[] = []
     let overview: AppsOverview
 
-    function station(name: string, local: LocalApps, store: MultihelmStore): express.Express {
+    function station(
+      name: string,
+      local: LocalApps,
+      store: MultihelmStore,
+      access: OwnAccessState = null
+    ): express.Express {
+      let current = access
       const mh = new Multihelm(store, {
         serverName: () => name,
         isMaster: () => false,
@@ -275,7 +303,8 @@ describe('the apps on the servers of the boat', () => {
         hidden: () => store.loadHiddenApps(),
         saveHidden: (names) => {
           store.saveHiddenApps(names)
-        }
+        },
+        ownAccess: () => current
       })
       const ov = overview
       const e = express()
@@ -295,12 +324,19 @@ describe('the apps on the servers of the boat', () => {
         () => [],
         undefined,
         undefined,
+        () => current,
         undefined,
         undefined,
         undefined,
         undefined,
+        () => ({ local, overview: ov }),
         undefined,
-        () => ({ local, overview: ov })
+        undefined,
+        undefined,
+        () => {
+          current = { state: 'waiting-approval', request: `signalk-multihelm-self-${name}` }
+          return Promise.resolve(null)
+        }
       )
       e.use(ROUTE_PREFIX, router)
       return e
@@ -324,16 +360,30 @@ describe('the apps on the servers of the boat', () => {
       member = await listen(station('member', local, new MultihelmStore(path.join(root, 'member'))))
       const none = new LocalApps({ token: () => Promise.resolve(null), ownUrl: () => own.url })
       waiting = await listen(
-        station('waiting', none, new MultihelmStore(path.join(root, 'waiting')))
+        station('waiting', none, new MultihelmStore(path.join(root, 'waiting')), {
+          state: 'waiting-approval',
+          request: 'signalk-multihelm-self-waiting'
+        })
+      )
+      denied = await listen(
+        station('denied', none, new MultihelmStore(path.join(root, 'denied')), {
+          state: 'denied'
+        })
       )
       old = await listen(express())
+      // A Multihelm from before it said why it cannot read its apps.
+      const before = express()
+      before.get(`${ROUTE_PREFIX}/installed`, (_req, res) => {
+        res.status(503).json({ error: 'this server cannot read its own apps yet' })
+      })
+      older = await listen(before)
     })
 
     afterAll(() => {
       for (const mh of multihelms) {
         mh.stop()
       }
-      for (const s of [own, member, waiting, old]) {
+      for (const s of [own, member, waiting, denied, old, older]) {
         s.server.close()
       }
       fs.rmSync(root, { recursive: true, force: true })
@@ -364,10 +414,57 @@ describe('the apps on the servers of the boat', () => {
       })
       expect(
         await peerApps({ id: 'waiting', url: waiting.url, name: 'waiting', token: 'pairing' })
+      ).toEqual({
+        id: 'waiting',
+        name: 'waiting',
+        apps: null,
+        error:
+          'its admin access to itself waits for approval there, under Security -> Access Requests (signalk-multihelm-self-waiting)',
+        access: { state: 'waiting-approval', request: 'signalk-multihelm-self-waiting' }
+      })
+      expect(
+        await peerApps({ id: 'denied', url: denied.url, name: 'denied', token: 'pairing' })
       ).toMatchObject({
         apps: null,
-        error: 'its own access request waits for approval there'
+        error:
+          "its admin access to itself was denied there; ask for it again in Multihelm's console there",
+        access: { state: 'denied' }
       })
+      expect(await peerApps({ id: 'older', url: older.url, name: 'older', token: '' })).toEqual({
+        id: 'older',
+        name: 'older',
+        apps: null,
+        error: 'this server cannot read its own apps yet'
+      })
+    })
+
+    it('says why its own list cannot be read, for the console', async () => {
+      const waitingHere = new AppsOverview({
+        serverId: 'here',
+        local: new LocalApps({ token: () => Promise.resolve(null), ownUrl: () => own.url }),
+        peers: () => [{ id: 'denied', url: denied.url, name: 'denied', token: 'pairing' }],
+        hidden: () => [],
+        saveHidden: () => undefined,
+        ownAccess: () => ({ state: 'failing', error: 'connect ECONNREFUSED 127.0.0.1:3000' })
+      })
+      const report = await waitingHere.report()
+      expect(report.here).toBe(
+        'Multihelm cannot ask this server for admin access: connect ECONNREFUSED 127.0.0.1:3000'
+      )
+      expect(report.servers).toEqual([
+        {
+          id: 'here',
+          apps: null,
+          error: report.here,
+          access: { state: 'failing', error: 'connect ECONNREFUSED 127.0.0.1:3000' }
+        },
+        {
+          id: 'denied',
+          apps: null,
+          error: expect.stringMatching(/was denied there/) as unknown,
+          access: { state: 'denied' }
+        }
+      ])
     })
 
     it('reads its own list at most once a minute', async () => {
@@ -414,7 +511,23 @@ describe('the apps on the servers of the boat', () => {
         servers: unknown
       }
       expect(report.hidden).toEqual(['@marineyachtradar/signalk-plugin'])
-      expect(report.servers).toEqual([{ id: 'waiting', apps: null }])
+      expect(report.servers).toEqual([
+        {
+          id: 'waiting',
+          apps: null,
+          error:
+            "Multihelm's admin access on this server waits for approval under Security -> Access Requests (signalk-multihelm-self-waiting).",
+          access: { state: 'waiting-approval', request: 'signalk-multihelm-self-waiting' }
+        }
+      ])
+    })
+
+    it('asks for its admin access again when told to, and says what came of it', async () => {
+      const res = await fetch(`${denied.url}${ROUTE_PREFIX}/own-access`, { method: 'POST' })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({
+        ownAccess: { state: 'waiting-approval', request: 'signalk-multihelm-self-denied' }
+      })
     })
   })
 })

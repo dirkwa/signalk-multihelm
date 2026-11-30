@@ -5,6 +5,7 @@
  */
 
 import { pollAccess, requestAccess, type AccessRequestResult } from './peer-client.js'
+import type { OwnAccessState } from './status.js'
 import type { MultihelmStore, OwnAccess } from './store.js'
 
 export interface OwnAccessHost {
@@ -19,6 +20,8 @@ export class OwnServerAccess {
   private access: OwnAccess
   /** One request or poll at a time, shared by everyone waiting for the token. */
   private asking: Promise<string | null> | null = null
+  /** Why the server gave no answer when last asked; null once it answers. */
+  private failure: string | null = null
 
   constructor(private readonly host: OwnAccessHost) {
     this.access = host.store.loadOwnAccess()
@@ -49,9 +52,31 @@ export class OwnServerAccess {
     return `signalk-multihelm-self-${this.host.serverId}`
   }
 
-  /** Whether the user denied it; it is asked for again only after a restart. */
+  /** Whether the user denied it; it is asked for again on `askAgain()` or after a restart. */
   denied(): boolean {
     return this.access.state === 'denied'
+  }
+
+  /** What keeps Multihelm from the token, for the settings and the other servers. */
+  state(): OwnAccessState {
+    switch (this.access.state) {
+      case 'waiting-approval':
+        return { state: 'waiting-approval', request: this.requestId() }
+      case 'denied':
+        return { state: 'denied' }
+      case 'granted':
+        return null
+      case 'none':
+        return this.failure === null ? null : { state: 'failing', error: this.failure }
+    }
+  }
+
+  /** Asks for it once more, after the user denied it or the server gave no answer. */
+  askAgain(): Promise<string | null> {
+    if (this.access.state === 'denied') {
+      this.access = { token: '', state: 'none' }
+    }
+    return this.token()
   }
 
   /** The server refused the token: it is asked for again. */
@@ -92,11 +117,11 @@ export class OwnServerAccess {
         result = await request()
       }
     } catch (error) {
-      this.host.debug(
-        `Multihelm: access request on this server: ${error instanceof Error ? error.message : String(error)}`
-      )
+      this.failure = error instanceof Error ? error.message : String(error)
+      this.host.debug(`Multihelm: access request on this server: ${this.failure}`)
       return null
     }
+    this.failure = result.kind === 'error' ? result.message : null
     switch (result.kind) {
       case 'no-security':
         this.save({ token: '', state: 'granted' })
@@ -123,5 +148,19 @@ export class OwnServerAccess {
   private save(access: OwnAccess): void {
     this.access = access
     this.host.store.saveOwnAccess(access)
+  }
+}
+
+/** Why Multihelm has no admin token on this server, for what could not be done without one. */
+export function withoutAccess(state: OwnAccessState): string {
+  switch (state?.state) {
+    case 'waiting-approval':
+      return `Multihelm's admin access on this server waits for approval under Security -> Access Requests (${state.request}).`
+    case 'denied':
+      return "Multihelm's admin access on this server was denied; ask for it again in Multihelm's console there."
+    case 'failing':
+      return `Multihelm cannot ask this server for admin access: ${state.error}`
+    case undefined:
+      return 'Multihelm has no admin access on this server yet.'
   }
 }

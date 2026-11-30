@@ -327,6 +327,7 @@ describe("this server's App Store", () => {
   const store = (token: string | null = 'admin', onDisk = () => installed) =>
     new OwnAppStore({
       token: () => Promise.resolve(token),
+      withoutToken: () => 'Multihelm has no admin access on this server yet.',
       ownUrl: () => url,
       installedVersion: onDisk,
       sleep: (ms) => {
@@ -384,8 +385,10 @@ describe("this server's App Store", () => {
     expect(calls).toContain('PUT /skServer/restart')
   })
 
-  it('waits for its admin access first', async () => {
-    await expect(store(null).carryOut(install('salon'))).rejects.toThrow(/waits for approval/)
+  it('says why it has no admin access', async () => {
+    await expect(store(null).carryOut(install('salon'))).rejects.toThrow(
+      'Multihelm has no admin access on this server yet.'
+    )
   })
 
   it('reads the installed version from the server folder', () => {

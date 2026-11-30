@@ -44,7 +44,7 @@ import type { OwnAccessState } from './status.js'
 import { hasResourcesApi, resourceOfPath, resourcesDataset } from './resources-dataset.js'
 import { AppOrders, OwnAppStore, installedVersion } from './app-orders.js'
 import { AppsOverview, LocalApps } from './installed-apps.js'
-import { OwnServerAccess } from './own-access.js'
+import { OwnServerAccess, withoutAccess } from './own-access.js'
 import { BoatMaster, masterOnStart, type MasterChoice } from './boat-master.js'
 import { BoatPlan, onStart, planSettings, type PlanControl, type PlanSettings } from './plan.js'
 import {
@@ -202,10 +202,7 @@ export default function (app: ServerAPI): Plugin {
 
   function ownAccessState(): OwnAccessState {
     ownAccess?.recheck()
-    if (ownAccess?.waitingForApproval()) {
-      return { state: 'waiting-approval', request: ownAccess.requestId() }
-    }
-    return ownAccess?.denied() ? { state: 'denied' } : null
+    return ownAccess?.state() ?? null
   }
 
   /** Deletions are learnt from the server's deltas: only they show that one was stored. */
@@ -666,6 +663,7 @@ export default function (app: ServerAPI): Plugin {
           serverId: mh.serverId,
           peers: () => mh.answeringPeers(),
           hidden: () => store.loadHiddenApps(),
+          ownAccess: ownAccessState,
           saveHidden: (names) => {
             store.saveHiddenApps(names)
           }
@@ -673,6 +671,7 @@ export default function (app: ServerAPI): Plugin {
       }
       const appStore = new OwnAppStore({
         token: () => access.token(),
+        withoutToken: () => withoutAccess(access.state()),
         ownUrl,
         installedVersion: (name) => installedVersion(host.config?.configPath, name)
       })
@@ -1017,7 +1016,8 @@ export default function (app: ServerAPI): Plugin {
         () => apps,
         () => planControl,
         () => pluginPlacement,
-        () => appOrders
+        () => appOrders,
+        () => ownAccess?.askAgain() ?? Promise.resolve(null)
       )
     }
   }

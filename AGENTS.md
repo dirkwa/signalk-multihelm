@@ -63,7 +63,9 @@ sets by hand on one server (see `README.md`).
   admin device token on itself.
 - `own-access.ts` — `OwnServerAccess`: the admin device token on this
   server itself, asked for once, for what Multihelm writes through its REST
-  API.
+  API. `state()` says what keeps it (waiting for approval, denied, or the
+  server could not be asked, with why); `askAgain()` asks once more after a
+  denial, as `POST /own-access` from the console does.
 - `master-plugins.ts` — the plugins that run on the master only: the list
   (`PluginList`), kept in step as the `signalk-multihelm/settings` dataset, and
   `MasterOnlyPlugins`, which switches them through `/plugins/<id>/config`
@@ -112,7 +114,9 @@ sets by hand on one server (see `README.md`).
   `LocalApps` reads this server's from `/skServer/plugins` and
   `/skServer/webapps` with the own admin token (kept a minute) and serves
   them to peers at `installed`, with each plugin's true-or-false
-  `multihelm…` settings (how the charts provider shares charts);
+  `multihelm…` settings (how the charts provider shares charts), or a 503
+  that names what keeps its own admin access (`access`, read by
+  `parseNoAccess`), so the console can say why and what to do there;
   `AppsOverview` reads every answering peer's and `compareApps` lists what
   is missing here, in another version, or off here, leaving out what the user set aside on this server
   (`hidden-apps.json`). The console installs through the App Store's route.
