@@ -93,12 +93,15 @@ export function AddServer({ status }: { status: Status }) {
           {silent.map((server) => `${server.name} (${server.url})`).join(', ')}.
         </p>
       )}
+      <label className="help address-label" htmlFor="pair-address">
+        Or enter its address
+      </label>
       <form className="address" onSubmit={(e) => void submit(e)}>
         <input
+          id="pair-address"
           type="text"
           value={address}
-          placeholder="Address, e.g. helm.local:3000"
-          aria-label="Address of the other server"
+          placeholder="helm.local:3000"
           onChange={(e) => {
             setAddress(e.target.value)
           }}

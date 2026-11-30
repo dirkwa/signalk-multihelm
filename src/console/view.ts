@@ -236,6 +236,45 @@ export function pluginName(id: string, installed: InstalledPlugin[]): string {
   return installed.find((p) => p.id === id)?.name ?? id
 }
 
+const OWN_DATASETS: ReadonlyMap<string, string> = new Map([
+  ['signalk-multihelm/plan', "Each server's settings"],
+  ['signalk-multihelm/master', "The boat's choice of master"],
+  ['signalk-multihelm/settings', 'The plugins that run on the master only'],
+  ['signalk-multihelm/shared-plugins', 'The plugins with the same settings on every server'],
+  ['signalk-multihelm/plugin-config', 'The settings of those plugins'],
+  ['signalk-multihelm/placement', 'The servers chosen to run a plugin'],
+  ['signalk-multihelm/app-orders', 'Apps to install or remove, and restarts'],
+  ['signalk-multihelm/resources', 'Routes, waypoints, regions and notes']
+])
+const OWN_ORDER = [...OWN_DATASETS.keys()]
+
+export interface DatasetLabel {
+  id: string
+  name: string
+  /** The dataset's own name, under the plugin that registered it. */
+  detail?: string
+}
+
+/** The datasets kept in step, by name: Multihelm's own as the console lists them, then the plugins'. */
+export function keptInStep(ids: string[], installed: InstalledPlugin[]): DatasetLabel[] {
+  const own = ids
+    .flatMap((id): DatasetLabel[] => {
+      const name = OWN_DATASETS.get(id)
+      return name === undefined ? [] : [{ id, name }]
+    })
+    .sort((a, b) => OWN_ORDER.indexOf(a.id) - OWN_ORDER.indexOf(b.id))
+  const others = ids
+    .filter((id) => !OWN_DATASETS.has(id))
+    .map((id): DatasetLabel => {
+      const slash = id.indexOf('/')
+      return slash <= 0
+        ? { id, name: id }
+        : { id, name: pluginName(id.slice(0, slash), installed), detail: id.slice(slash + 1) }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  return [...own, ...others]
+}
+
 /**
  * The plugins that run on the master only, as they stand on this server
  * while it is the master: those it lacks or has not started yet.

@@ -6,6 +6,7 @@ import {
   attention,
   consoleRoleNotice,
   installedPlugins,
+  keptInStep,
   offersMaster,
   placedOn,
   pluginName,
@@ -16,6 +17,7 @@ import {
   settingsNote,
   stateText,
   type Attention,
+  type DatasetLabel,
   type InstalledPlugin,
   type SentOrders,
   type ServerColumn,
@@ -269,7 +271,7 @@ export function Board() {
           />
         )}
         <AddServer status={s} />
-        <BoatCard title="Kept in step" empty="Nothing registered." items={s.datasets} />
+        <KeptInStep datasets={keptInStep(s.datasets, installed)} />
         <Apps />
       </section>
       {editingList === 'placement' && (
@@ -526,16 +528,19 @@ function ServerCard({
   )
 }
 
-function BoatCard({ title, empty, items }: { title: string; empty: string; items: string[] }) {
+function KeptInStep({ datasets }: { datasets: DatasetLabel[] }) {
   return (
     <article className="boat-card">
-      <h3>{title}</h3>
-      {items.length === 0 ? (
-        <p className="muted">{empty}</p>
+      <h3>Kept in step</h3>
+      {datasets.length === 0 ? (
+        <p className="muted">Nothing registered.</p>
       ) : (
         <ul>
-          {items.map((item) => (
-            <li key={item}>{item}</li>
+          {datasets.map((dataset) => (
+            <li key={dataset.id}>
+              {dataset.name}
+              {dataset.detail && <small className="help">{dataset.detail}</small>}
+            </li>
           ))}
         </ul>
       )}

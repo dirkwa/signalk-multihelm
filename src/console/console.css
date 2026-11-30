@@ -410,10 +410,14 @@ button.button:disabled {
   gap: 8px;
 }
 
+.address-label {
+  margin-top: 12px;
+}
+
 .address {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 4px;
 }
 
 .address input {
