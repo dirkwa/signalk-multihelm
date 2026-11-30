@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { MasterControlAccess } from '../src/master-control.js'
 import { OwnServerAccess } from '../src/own-access.js'
+import { PeerHttpError, pollAccess } from '../src/peer-client.js'
 import { MultihelmStore } from '../src/store.js'
 
 /** A server with security that, like Signal K after a restart, knows only the requests made since. */
@@ -29,8 +30,12 @@ describe('an access request the server has forgotten', () => {
     app.get('/signalk/v1/requests/:id', (req, res) => {
       if (known.has(req.path)) {
         res.json({ state: 'PENDING', href: req.path })
-      } else {
+      } else if (req.params.id === 'missing') {
         res.sendStatus(404)
+      } else if (req.params.id === 'broken') {
+        res.status(500).type('text/plain').send('Proxy error: upstream not found')
+      } else {
+        res.status(500).type('text/plain').send('Unable to check request: not found')
       }
     })
     server = http.createServer(app)
@@ -98,5 +103,30 @@ describe('an access request the server has forgotten', () => {
     expect(control.waitingForApproval(false)).toMatchObject({ masterId: 'main' })
     expect(control.denied()).toBe(false)
     expect(known.has(store.loadControlAccess()?.requestHref ?? '')).toBe(true)
+  })
+
+  it('counts a 404 as forgotten too', async () => {
+    expect(await pollAccess({ url }, '/signalk/v1/requests/missing')).toEqual({ kind: 'gone' })
+  })
+
+  it('is kept through any other server error', async () => {
+    await expect(pollAccess({ url }, '/signalk/v1/requests/broken')).rejects.toBeInstanceOf(
+      PeerHttpError
+    )
+    const store = new MultihelmStore(path.join(dir, 'broken'))
+    store.saveOwnAccess({
+      token: '',
+      requestHref: '/signalk/v1/requests/broken',
+      state: 'waiting-approval'
+    })
+    const access = new OwnServerAccess({
+      store,
+      serverId: 'backup',
+      ownUrl: () => url,
+      debug: () => undefined
+    })
+    expect(await access.token()).toBeNull()
+    expect(access.waitingForApproval()).toBe(true)
+    expect(store.loadOwnAccess().requestHref).toBe('/signalk/v1/requests/broken')
   })
 })

@@ -557,14 +557,22 @@ export async function pollAccess(peer: PeerAddress, href: string): Promise<Acces
   if (!url.startsWith(`${peer.url}/`)) {
     return { kind: 'error', message: 'the access request points to another server' }
   }
-  try {
-    return interpretReply(await getJson(url, undefined, peer.ca))
-  } catch (error) {
-    if (error instanceof PeerHttpError && error.status === 404) {
-      return { kind: 'gone' }
-    }
-    throw error
+  const res = await send('GET', url, { ca: peer.ca })
+  const text = await readBody(res)
+  if (forgotten(res.status, text)) {
+    return { kind: 'gone' }
   }
+  if (res.status < 200 || res.status >= 300) {
+    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${url}`)
+  }
+  return interpretReply(JSON.parse(text) as unknown)
+}
+
+/** Signal K answers a poll for a request it has forgotten with this and HTTP 500, not 404. */
+const FORGOTTEN_REQUEST = 'Unable to check request: not found'
+
+function forgotten(status: number, body: string): boolean {
+  return status === 404 || (status === 500 && body.includes(FORGOTTEN_REQUEST))
 }
 
 function interpretReply(raw: unknown): AccessRequestResult {
