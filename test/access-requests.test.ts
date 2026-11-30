@@ -19,10 +19,16 @@ describe('an access request the server has forgotten', () => {
   let url = ''
   let next = 1
   const known = new Set<string>()
+  /** The server takes no new device access requests, as with them switched off. */
+  let refuseNew = false
 
   beforeAll(async () => {
     const app = express()
     app.post('/signalk/v1/access/requests', (_req, res) => {
+      if (refuseNew) {
+        res.sendStatus(403)
+        return
+      }
       const href = `/signalk/v1/requests/${String(next++)}`
       known.add(href)
       res.status(202).json({ state: 'PENDING', href })
@@ -130,6 +136,34 @@ describe('an access request the server has forgotten', () => {
     expect(await access.token()).toBeNull()
     expect(access.waitingForApproval()).toBe(true)
     expect(store.loadOwnAccess().requestHref).toBe('/signalk/v1/requests/broken')
+  })
+
+  it('says why when the server forgot it and takes no new one', async () => {
+    const store = new MultihelmStore(path.join(dir, 'unmade'))
+    store.saveOwnAccess({
+      token: '',
+      requestHref: '/signalk/v1/requests/lost',
+      state: 'waiting-approval'
+    })
+    const access = new OwnServerAccess({
+      store,
+      serverId: 'backup',
+      ownUrl: () => url,
+      debug: () => undefined
+    })
+    refuseNew = true
+    try {
+      expect(await access.token()).toBeNull()
+    } finally {
+      refuseNew = false
+    }
+    expect(access.state()).toEqual({
+      state: 'failing',
+      error: 'the peer does not accept device access requests'
+    })
+    expect(store.loadOwnAccess()).toEqual({ token: '', state: 'none' })
+    expect(await access.askAgain()).toBeNull()
+    expect(access.state()).toMatchObject({ state: 'waiting-approval' })
   })
 
   it('is asked for again when the user says so after denying it', async () => {

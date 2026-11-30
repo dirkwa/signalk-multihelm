@@ -114,6 +114,8 @@ export class OwnServerAccess {
           ? await pollAccess({ url: base }, this.access.requestHref)
           : await request()
       if (result.kind === 'gone') {
+        // Until the server takes a new one, no request waits there.
+        this.save({ token: '', state: 'none' })
         result = await request()
       }
     } catch (error) {
