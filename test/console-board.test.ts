@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PeerInfo } from '../src/api.js'
+import { ORDERS_DATASET } from '../src/app-orders.js'
 import { SETTINGS_DATASET } from '../src/master-plugins.js'
 import { PLAN_DATASET } from '../src/plan.js'
 import { RESOURCES_DATASET } from '../src/resources-dataset.js'
@@ -300,6 +301,7 @@ describe('the console board', () => {
   it('names the datasets kept in step, its own first, then each by the plugin that keeps it', () => {
     const own = [
       RESOURCES_DATASET,
+      ORDERS_DATASET,
       PLUGIN_CONFIG_DATASET,
       SHARED_PLUGINS_DATASET,
       SETTINGS_DATASET,
@@ -307,7 +309,14 @@ describe('the console board', () => {
     ]
     const installed = [{ id: 'signalk-charts', name: 'Charts', enabled: true }]
     const labels = keptInStep(
-      ['signalk-charts/enc', 'signalk-charts/charts', 'other-plugin/notes', 'bare', ...own],
+      [
+        'signalk-charts/enc',
+        'signalk-charts/charts',
+        'other-plugin/notes',
+        'bare',
+        '__proto__',
+        ...own
+      ],
       installed
     )
     expect(labels.slice(0, own.length).map((l) => [l.name, l.detail])).toEqual([
@@ -315,9 +324,11 @@ describe('the console board', () => {
       ['The plugins that run on the master only', undefined],
       ['The plugins with the same settings on every server', undefined],
       ['The settings of those plugins', undefined],
+      ['Apps to install or remove, and restarts', undefined],
       ['Routes, waypoints, regions and notes', undefined]
     ])
     expect(labels.slice(own.length).map((l) => [l.name, l.detail])).toEqual([
+      ['__proto__', undefined],
       ['bare', undefined],
       ['Charts', 'charts'],
       ['Charts', 'enc'],
