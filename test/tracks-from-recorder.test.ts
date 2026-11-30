@@ -1,5 +1,5 @@
 import type { TrackProvider, TracksRequest } from '@signalk/server-api/tracks'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { PeerHttpError } from '../src/peer-client.js'
 import type { SharingPeer } from '../src/shared-data.js'
@@ -310,16 +310,28 @@ describe('RecorderTracks', () => {
   it('runs a check asked for while one runs after it, rather than throw that one away', async () => {
     const { state, tracks } = fakeHost()
     state.providers.set('a', RECORDS)
-    let release = (): void => undefined
-    state.hold = new Promise((resolve) => {
-      release = resolve
-    })
+    const asked = () => state.requested.filter((r) => r.path.endsWith('/_providers')).length
+    const held = () => {
+      let release = (): void => undefined
+      state.hold = new Promise((resolve) => {
+        release = resolve
+      })
+      return release
+    }
+    const releaseFirst = held()
     const first = tracks.check()
     const second = tracks.check()
-    release()
+    await Promise.resolve()
+    expect(asked()).toBe(2)
+    const releaseSecond = held()
+    releaseFirst()
+    await vi.waitFor(() => {
+      expect(state.registrations).toBe(1)
+    })
+    expect(asked()).toBe(4)
+    releaseSecond()
     await Promise.all([first, second])
     expect(state.registrations).toBe(1)
-    expect(state.requested.filter((r) => r.path.endsWith('/_providers'))).toHaveLength(4)
   })
 
   it('does not register for a check that stop() outdated', async () => {
