@@ -406,8 +406,8 @@ describe('the plugin with a choice of master', () => {
       expect(saved).toEqual([{ master: false }])
       expect(file('applied.json')).toEqual({ master: false, term: 3 })
       expect(file('master.json')).toEqual({ serverId: OTHER, term: 3 })
+      expect(fs.existsSync(path.join(dir, 'master', 'pending.json'))).toBe(false)
     })
-    expect(fs.existsSync(path.join(dir, 'master', 'pending.json'))).toBe(false)
     void plugin.stop()
   })
 
