@@ -6,6 +6,7 @@ import { BASE, call, errorText } from './http.js'
 import {
   CHARTS_SETTINGS_URL,
   whoDoesWhat,
+  type AppsUnreadById,
   type ServerAppsById,
   type ServerColumn,
   type TaskCell
@@ -14,8 +15,14 @@ import {
 const APPS_POLL_MS = 60_000
 
 /** Each server's apps by id, from the apps report; older reports carry none. */
-export function useServerApps(): { apps: ServerAppsById | null; error: string | null } {
+export function useServerApps(): {
+  apps: ServerAppsById | null
+  unread: AppsUnreadById
+  error: string | null
+  reload: () => void
+} {
   const [apps, setApps] = useState<ServerAppsById | null>(null)
+  const [unread, setUnread] = useState<AppsUnreadById>(new Map())
   const [error, setError] = useState<string | null>(null)
   const loads = useRef(0)
   const load = useCallback(async () => {
@@ -23,7 +30,15 @@ export function useServerApps(): { apps: ServerAppsById | null; error: string | 
     try {
       const report = (await call(`${BASE}/apps`)) as AppsReport
       if (generation === loads.current) {
-        setApps(new Map((report.servers ?? []).map((s) => [s.id, s.apps])))
+        const servers = report.servers ?? []
+        setApps(new Map(servers.map((s) => [s.id, s.apps])))
+        setUnread(
+          new Map(
+            servers
+              .filter((s) => s.apps === null)
+              .map(({ id, error, access }) => [id, { error, access }])
+          )
+        )
         setError(null)
       }
     } catch (e) {
@@ -39,7 +54,8 @@ export function useServerApps(): { apps: ServerAppsById | null; error: string | 
       clearInterval(timer)
     }
   }, [load])
-  return { apps, error }
+  const reload = useCallback(() => void load(), [load])
+  return { apps, unread, error, reload }
 }
 
 interface Props {

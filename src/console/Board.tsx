@@ -24,6 +24,7 @@ import {
   unlisted
 } from './view.js'
 import { Apps } from './Apps.js'
+import { AskAgain } from './AskAgain.js'
 import { BASE, errorText, send } from './http.js'
 import { AddServer, forget, pair, unpair } from './Pairing.js'
 import { PlacementCard, PlacementEditor } from './Placement.js'
@@ -194,7 +195,13 @@ export function Board() {
           Lost the connection to this server; what follows may be out of date.
         </p>
       )}
-      <AttentionList items={[role, ...items]} />
+      <AttentionList
+        items={[role, ...items]}
+        asked={() => {
+          status.reload()
+          serverApps.reload()
+        }}
+      />
       <section className="servers" aria-label="Servers">
         {columns.map((column) => (
           <ServerCard
@@ -310,6 +317,7 @@ export function Board() {
           column={columns.find((c) => c.id === appsOf.id) ?? appsOf}
           columns={columns}
           apps={serverApps.apps}
+          unread={serverApps.unread.get(appsOf.id)}
           orders={s.appOrders}
           sent={sentOrders}
           accepted={(id, name) => {
@@ -317,6 +325,10 @@ export function Board() {
           }}
           ordered={() => {
             status.reload()
+          }}
+          asked={() => {
+            status.reload()
+            serverApps.reload()
           }}
           close={() => {
             setAppsOf(null)
@@ -395,7 +407,7 @@ function ActionButton({ label, busyLabel, action, confirm }: ActionProps) {
   )
 }
 
-function AttentionList({ items }: { items: Attention[] }) {
+function AttentionList({ items, asked }: { items: Attention[]; asked: () => void }) {
   return (
     <section className="attention" aria-label="Needs attention">
       {items.map((item) => (
@@ -406,6 +418,7 @@ function AttentionList({ items }: { items: Attention[] }) {
               {item.link.text}
             </a>
           )}
+          {item.askAgain && <AskAgain asked={asked} />}
         </div>
       ))}
     </section>

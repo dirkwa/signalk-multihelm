@@ -92,7 +92,8 @@ export function registerRoutes(
   apps: () => { local: LocalApps; overview: AppsOverview } | null = () => null,
   boatPlan: () => PlanControl | null = () => null,
   placement: () => PluginPlacement | null = () => null,
-  appOrders: () => AppOrders | null = () => null
+  appOrders: () => AppOrders | null = () => null,
+  askOwnAccessAgain: () => Promise<unknown> = () => Promise.resolve()
 ): void {
   const scoped = (router as RouterWithAccess).access
   const available = typeof scoped === 'function'
@@ -191,7 +192,12 @@ export function registerRoutes(
     running(async (_mh, _req, res) => {
       const list = await apps()?.local.list()
       if (!list) {
-        res.status(503).json({ error: 'this server cannot read its own apps yet' })
+        // What keeps it from its admin access, for the console of the server asking.
+        const access = list === null ? ownAccess() : null
+        res.status(503).json({
+          error: 'this server cannot read its own apps yet',
+          ...(access ? { access } : {})
+        })
         return
       }
       res.json({ apps: list })
@@ -323,6 +329,14 @@ export function registerRoutes(
     const shared = sharedPlugins()
     return shared ? { list: shared.list, added: (ids) => shared.config.seed(ids) } : null
   })
+
+  router.post(
+    '/own-access',
+    running(async (_mh, _req, res) => {
+      await askOwnAccessAgain()
+      res.json({ ownAccess: ownAccess() })
+    })
+  )
 
   router.post('/app-orders', async (req: Request, res: Response) => {
     const target = appOrders()

@@ -125,7 +125,9 @@ interface RawResponse {
 export class PeerHttpError extends Error {
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    /** What the server answered with, as text. */
+    readonly body = ''
   ) {
     super(message)
   }
@@ -199,7 +201,7 @@ async function getJson(url: string, token?: string, ca?: string): Promise<unknow
   const res = await send('GET', url, { token, ca })
   const text = await readBody(res)
   if (res.status < 200 || res.status >= 300) {
-    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${url}`)
+    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${url}`, text)
   }
   return JSON.parse(text) as unknown
 }
@@ -426,7 +428,7 @@ export async function callServer(
   const res = await send(method, url, { token, body })
   const text = await readBody(res)
   if (res.status < 200 || res.status >= 300) {
-    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${method} ${url}`)
+    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${method} ${url}`, text)
   }
   try {
     return JSON.parse(text) as unknown
@@ -447,7 +449,7 @@ export async function callPeer(
   const res = await send(method, url, { token, body, ca: peer.ca })
   const text = await readBody(res)
   if (res.status < 200 || res.status >= 300) {
-    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${method} ${url}`)
+    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${method} ${url}`, text)
   }
   try {
     return JSON.parse(text) as unknown
@@ -563,7 +565,7 @@ export async function pollAccess(peer: PeerAddress, href: string): Promise<Acces
     return { kind: 'gone' }
   }
   if (res.status < 200 || res.status >= 300) {
-    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${url}`)
+    throw new PeerHttpError(res.status, `HTTP ${String(res.status)} from ${url}`, text)
   }
   return interpretReply(JSON.parse(text) as unknown)
 }

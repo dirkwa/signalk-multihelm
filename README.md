@@ -273,6 +273,12 @@ Only packages the App Store offers can be installed, and Multihelm itself is
 not offered for removal. An admin on any paired server can order apps on all
 of them, as with the boat plan.
 
+A server whose Multihelm has no admin access to itself can neither list nor
+change its apps, and the sheet says why: the request still waits for approval
+there (with a button to that server's **Access Requests**), it was denied, or
+the server could not be asked. A denied request is asked for again with **Ask
+again** in that server's console, which the sheet links to, without a restart.
+
 ## Data only one server sees
 
 A server can have a source of its own that the others do not see, such as

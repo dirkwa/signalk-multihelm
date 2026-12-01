@@ -10,7 +10,7 @@ import {
 } from '../configpanel/view.js'
 import { ConfigSchema } from '../config.js'
 import type { AppOrder, OrdersState } from '../app-orders.js'
-import type { InstalledApp } from '../installed-apps.js'
+import type { InstalledApp, ServerApps } from '../installed-apps.js'
 import type { Placement } from '../placement.js'
 import type { PlanSettings, ServerPlan } from '../plan.js'
 import type { Status } from '../status.js'
@@ -48,6 +48,8 @@ export interface InstalledPlugin {
 
 export interface Attention extends Notice {
   link?: { href: string; text: string }
+  /** Offers to ask for Multihelm's admin access on this server again. */
+  askAgain?: true
 }
 
 export const SETTINGS_URL = '/admin/#/serverConfiguration/plugins/signalk-multihelm'
@@ -328,8 +330,14 @@ export function attention(status: Status, installed: InstalledPlugin[]): Attenti
   } else if (status.ownAccess?.state === 'denied') {
     items.push({
       tone: 'danger',
-      text: 'Admin access to this server was denied, so Multihelm cannot write here. Save the master setting of this server to ask again.',
-      link: { href: SETTINGS_URL, text: 'Settings' }
+      text: "Admin access to this server was denied, so Multihelm cannot write here, nor read, install or remove this server's apps. Ask again, then approve it under Security → Access Requests.",
+      askAgain: true
+    })
+  } else if (status.ownAccess?.state === 'failing') {
+    items.push({
+      tone: 'danger',
+      text: `Multihelm cannot ask this server for admin access: ${status.ownAccess.error}`,
+      askAgain: true
     })
   }
   if (status.controlAccess) {
@@ -471,6 +479,71 @@ const TEXTS: Record<
 }
 
 export type ServerAppsById = ReadonlyMap<string, InstalledApp[] | null>
+
+/** Why a server's apps could not be read, by server id. */
+export type AppsUnreadById = ReadonlyMap<string, Pick<ServerApps, 'error' | 'access'>>
+
+const CONSOLE_PATH = '/signalk-multihelm/'
+
+export interface AppsUnknown {
+  text: string
+  link?: { href: string; text: string }
+  /** This server can ask for its admin access again from here. */
+  askAgain?: true
+  /** It can carry out no order now, a restart neither. */
+  noOrders: boolean
+}
+
+/** What the apps of a server not read say, and what to do about it. */
+export function appsUnknown(
+  column: ServerColumn,
+  unread: Pick<ServerApps, 'error' | 'access'> | undefined
+): AppsUnknown {
+  const { name, here, url } = column
+  const cannot = `${name} cannot read, install or remove its apps, nor restart Signal K`
+  const there = here ? '' : ' there'
+  const ownConsole =
+    here || url === undefined
+      ? {}
+      : { link: { href: `${url}${CONSOLE_PATH}`, text: `Open Multihelm on ${name}` } }
+  const access = unread?.access
+  switch (access?.state) {
+    case 'waiting-approval': {
+      const requests = here ? OWN_ACCESS_URL : url === undefined ? null : accessRequestsUrl(url)
+      return {
+        text: `${cannot}, until its admin access to itself is approved: under Security → Access Requests${there}, approve ${access.request}.`,
+        ...(requests === null
+          ? {}
+          : { link: { href: requests, text: here ? 'Approve' : 'Approve there' } }),
+        noOrders: true
+      }
+    }
+    case 'denied':
+      return {
+        text: here
+          ? `${cannot}: its admin access to itself was denied. Ask for it again, then approve it under Security → Access Requests.`
+          : `${cannot}: its admin access to itself was denied there. Ask for it again in Multihelm on ${name}, then approve it there under Security → Access Requests.`,
+        ...(here ? { askAgain: true } : ownConsole),
+        noOrders: true
+      }
+    case 'failing':
+      return {
+        text: `${cannot}: it cannot ask itself for admin access (${access.error}).`,
+        ...(here ? { askAgain: true } : ownConsole),
+        noOrders: true
+      }
+    case undefined:
+      return unread?.error === undefined
+        ? {
+            text: `What is installed on ${name} is not known here yet; it shows once ${name} answers.`,
+            noOrders: false
+          }
+        : {
+            text: `What is installed on ${name} could not be read: ${unread.error}.`,
+            noOrders: false
+          }
+  }
+}
 
 /**
  * For each task, what every server on the board does, from its plan entry and,

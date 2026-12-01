@@ -5,9 +5,18 @@
  * versions and whether a plugin is on travel between servers.
  */
 
-import { callPeer, callServer, ROUTE_PREFIX, type PeerAddress } from './peer-client.js'
+import {
+  callPeer,
+  callServer,
+  PeerHttpError,
+  ROUTE_PREFIX,
+  type PeerAddress
+} from './peer-client.js'
+import { withoutAccess } from './own-access.js'
+import type { OwnAccessState } from './status.js'
 
 export const INSTALLED_ROUTE = '/installed'
+const HTTP_NOT_FOUND = 404
 /** A server's list is read again at most this often. */
 const LIST_MAX_AGE_MS = 60_000
 
@@ -169,6 +178,9 @@ export class LocalApps {
   }
 }
 
+/** What keeps a server's Multihelm from its admin access there, so it cannot read its apps. */
+export type NoAccess = NonNullable<OwnAccessState>
+
 export interface ServerApps {
   /** The server's id; older versions of this report leave it out. */
   id?: string
@@ -176,6 +188,8 @@ export interface ServerApps {
   /** Null when the server could not say, with the reason in `error`. */
   apps: InstalledApp[] | null
   error?: string
+  /** Set when it could not say for want of its admin access there. */
+  access?: NoAccess
 }
 
 export interface AppElsewhere {
@@ -200,8 +214,8 @@ export interface AppsReport {
   hidden: string[]
   /** The servers whose list could not be read. */
   unreadable: { name: string; error: string }[]
-  /** Every server's list by id, this one's first; null where it could not be read. */
-  servers?: { id: string; apps: InstalledApp[] | null }[]
+  /** Every server's list by id, this one's first; null where it could not be read, with why. */
+  servers?: ({ id: string } & Pick<ServerApps, 'apps' | 'error' | 'access'>)[]
 }
 
 export function compareApps(
@@ -266,6 +280,50 @@ export function compareApps(
   return report
 }
 
+const TEXT_MAX = 300
+
+function short(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= TEXT_MAX
+}
+
+function answerOf(body: string): Record<string, unknown> {
+  try {
+    const raw: unknown = JSON.parse(body)
+    return isPlainObject(raw) ? raw : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The answer of a server that cannot read its own apps: what keeps it from its admin access. */
+export function parseNoAccess(body: string): NoAccess | null {
+  const { access } = answerOf(body)
+  if (!isPlainObject(access)) {
+    return null
+  }
+  switch (access.state) {
+    case 'waiting-approval':
+      return short(access.request) ? { state: 'waiting-approval', request: access.request } : null
+    case 'denied':
+      return { state: 'denied' }
+    case 'failing':
+      return short(access.error) ? { state: 'failing', error: access.error } : null
+    default:
+      return null
+  }
+}
+
+function noAccessText(access: NoAccess): string {
+  switch (access.state) {
+    case 'waiting-approval':
+      return `its admin access to itself waits for approval there, under Security -> Access Requests (${access.request})`
+    case 'denied':
+      return "its admin access to itself was denied there; ask for it again in Multihelm's console there"
+    case 'failing':
+      return `it cannot ask itself for admin access: ${access.error}`
+  }
+}
+
 /** A peer's apps; a peer with an older Multihelm has no such route. */
 export async function peerApps(
   peer: PeerAddress & { id: string; name: string; token: string }
@@ -274,18 +332,28 @@ export async function peerApps(
     const raw = await callPeer('GET', peer, `${ROUTE_PREFIX}${INSTALLED_ROUTE}`, peer.token)
     return { id: peer.id, name: peer.name, apps: parseInstalled(raw) }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return {
-      id: peer.id,
-      name: peer.name,
-      apps: null,
-      error: /^HTTP 404 /.test(message)
-        ? 'it runs an older Multihelm'
-        : /^HTTP 503 /.test(message)
-          ? 'its own access request waits for approval there'
-          : message
+    const unread = { id: peer.id, name: peer.name, apps: null }
+    if (!(error instanceof PeerHttpError)) {
+      return { ...unread, error: error instanceof Error ? error.message : String(error) }
     }
+    if (error.status === HTTP_NOT_FOUND) {
+      return { ...unread, error: 'it runs an older Multihelm' }
+    }
+    const access = parseNoAccess(error.body)
+    if (access) {
+      return { ...unread, error: noAccessText(access), access }
+    }
+    const said = answerOf(error.body).error
+    return { ...unread, error: short(said) ? said : error.message }
   }
+}
+
+/** Why a server's list could not be read, as the report gives it: only what is known. */
+function why(
+  error?: string | null,
+  access?: NoAccess | null
+): Pick<ServerApps, 'error' | 'access'> {
+  return { ...(error ? { error } : {}), ...(access ? { access } : {}) }
 }
 
 export interface AppsOverviewHost {
@@ -295,6 +363,8 @@ export interface AppsOverviewHost {
   peers: () => (PeerAddress & { id: string; name: string; token: string })[]
   hidden: () => string[]
   saveHidden: (names: string[]) => void
+  /** What keeps Multihelm from its admin access on this server, which it reads its apps with. */
+  ownAccess: () => OwnAccessState
 }
 
 /** What the settings show of the apps on the other servers. */
@@ -302,24 +372,23 @@ export class AppsOverview {
   constructor(private readonly host: AppsOverviewHost) {}
 
   async report(): Promise<AppsReport> {
-    let local: InstalledApp[] | null = null
-    let hereError: string | null = null
-    const [servers] = await Promise.all([
+    const [servers, here] = await Promise.all([
       Promise.all(this.host.peers().map((p) => peerApps(p))),
       this.host.local.list().then(
-        (apps) => {
-          local = apps
-        },
-        (error: unknown) => {
-          hereError = error instanceof Error ? error.message : String(error)
-        }
+        (apps) => ({ apps, error: null }),
+        (error: unknown) => ({
+          apps: null,
+          error: error instanceof Error ? error.message : String(error)
+        })
       )
     ])
+    const access = here.apps === null && here.error === null ? this.host.ownAccess() : null
+    const hereError = here.error ?? (access ? withoutAccess(access) : null)
     return {
-      ...compareApps(local, servers, this.host.hidden(), hereError),
+      ...compareApps(here.apps, servers, this.host.hidden(), hereError),
       servers: [
-        { id: this.host.serverId, apps: local },
-        ...servers.map((s) => ({ id: s.id ?? '', apps: s.apps }))
+        { id: this.host.serverId, apps: here.apps, ...why(hereError, access) },
+        ...servers.map((s) => ({ id: s.id ?? '', apps: s.apps, ...why(s.error, s.access) }))
       ]
     }
   }

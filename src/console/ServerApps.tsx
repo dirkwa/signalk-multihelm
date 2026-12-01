@@ -1,9 +1,12 @@
 import { useState } from 'react'
 
 import type { OrdersState } from '../app-orders.js'
+import type { ServerApps as AppsOfServer } from '../installed-apps.js'
+import { AskAgain } from './AskAgain.js'
 import { BASE, errorText, send } from './http.js'
 import { Sheet } from './Sheet.js'
 import {
+  appsUnknown,
   OWN_PACKAGE,
   orderedApps,
   orderLines,
@@ -18,6 +21,8 @@ interface Props {
   column: ServerColumn
   columns: ServerColumn[]
   apps: ServerAppsById | null
+  /** Why its apps could not be read, when they could not. */
+  unread: Pick<AppsOfServer, 'error' | 'access'> | undefined
   orders: OrdersState | undefined
   /** Orders made here that the status does not list yet; kept outside the sheet, which may close first. */
   sent: SentOrders
@@ -25,6 +30,8 @@ interface Props {
   accepted: (id: string, name: string) => void
   /** An order was made, so the status is read again. */
   ordered: () => void
+  /** This server was asked again for Multihelm's admin access. */
+  asked: () => void
   close: () => void
 }
 
@@ -33,15 +40,18 @@ export function ServerApps({
   column,
   columns,
   apps,
+  unread,
   orders,
   sent,
   accepted,
   ordered: madeOrder,
+  asked,
   close
 }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const choices = serverAppChoices(column, columns, apps)
+  const unknown = choices === null ? appsUnknown(column, unread) : null
   const lines = orderLines(column, orders)
   const ordered = new Set([...orderedApps(column, orders), ...sentApps(column, sent, orders)])
   const offered = choices?.offered.filter((app) => !ordered.has(app.name)) ?? []
@@ -94,10 +104,19 @@ export function ServerApps({
         </>
       )}
       {choices === null ? (
-        <p className="muted">
-          What is installed on {column.name} is not known here yet; it shows once {column.name}{' '}
-          answers.
-        </p>
+        <>
+          <p className={unknown?.noOrders ? 'banner tone-warning' : 'muted'}>{unknown?.text}</p>
+          {(unknown?.link ?? unknown?.askAgain) && (
+            <div className="sheet-actions">
+              {unknown.link && (
+                <a className="button" href={unknown.link.href} target="_blank" rel="noreferrer">
+                  {unknown.link.text}
+                </a>
+              )}
+              {unknown.askAgain && <AskAgain asked={asked} />}
+            </div>
+          )}
+        </>
       ) : (
         <>
           {offered.length > 0 && (
@@ -168,22 +187,24 @@ export function ServerApps({
           </ul>
         </>
       )}
-      <div className="sheet-actions">
-        <button
-          type="button"
-          className="button"
-          disabled={busy !== null}
-          onClick={() =>
-            void order(
-              'restart',
-              { action: 'restart' },
-              `Restart Signal K on ${column.name}? It is gone for a minute or so.`
-            )
-          }
-        >
-          {busy === 'restart' ? 'Ordering…' : 'Restart Signal K'}
-        </button>
-      </div>
+      {unknown?.noOrders !== true && (
+        <div className="sheet-actions">
+          <button
+            type="button"
+            className="button"
+            disabled={busy !== null}
+            onClick={() =>
+              void order(
+                'restart',
+                { action: 'restart' },
+                `Restart Signal K on ${column.name}? It is gone for a minute or so.`
+              )
+            }
+          >
+            {busy === 'restart' ? 'Ordering…' : 'Restart Signal K'}
+          </button>
+        </div>
+      )}
     </Sheet>
   )
 }
