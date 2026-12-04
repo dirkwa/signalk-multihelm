@@ -102,16 +102,16 @@ describe('switching the plugins that run on the master only', () => {
   let own: { server: http.Server; url: string }
 
   beforeAll(async () => {
-    const app = express()
-    app.use(express.json())
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.use(express.json())
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       if (security) {
         res.status(202).json({ state: 'PENDING', href: '/signalk/v1/requests/1' })
       } else {
         res.sendStatus(404)
       }
     })
-    app.get('/plugins/:id', async (req, res) => {
+    fakeServer.get('/plugins/:id', async (req, res) => {
       const hold = holdNextStatus
       holdNextStatus = null
       await hold
@@ -122,10 +122,10 @@ describe('switching the plugins that run on the master only', () => {
       }
       res.json({ id: req.params.id, enabled: plugin.enabled === true })
     })
-    app.get('/plugins/:id/config', (req, res) => {
+    fakeServer.get('/plugins/:id/config', (req, res) => {
       res.json(plugins.get(req.params.id) ?? {})
     })
-    app.post('/plugins/:id/config', (req, res) => {
+    fakeServer.post('/plugins/:id/config', (req, res) => {
       if (failing.has(req.params.id)) {
         res.sendStatus(500)
         return
@@ -134,7 +134,7 @@ describe('switching the plugins that run on the master only', () => {
       plugins.set(req.params.id, req.body as PluginState)
       res.json('saved')
     })
-    const server = http.createServer(app)
+    const server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as AddressInfo
     own = { server, url: `http://127.0.0.1:${String(port)}` }
@@ -402,12 +402,12 @@ describe('switching the plugins that run on the master only', () => {
 describe("this server's own access request", () => {
   it('is sent once for callers that wait at the same time', async () => {
     let requests = 0
-    const app = express()
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       requests++
       setTimeout(() => res.status(202).json({ state: 'PENDING', href: '/r/1' }), 20)
     })
-    const server = http.createServer(app)
+    const server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as AddressInfo
     const access = new OwnServerAccess({

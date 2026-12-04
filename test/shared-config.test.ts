@@ -28,13 +28,13 @@ describe('plugins with the same settings on every server', () => {
   let accessRequests = 0
 
   beforeAll(async () => {
-    const app = express()
-    app.use(express.json())
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.use(express.json())
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       accessRequests++
       res.sendStatus(404)
     })
-    app.get('/plugins/:id/config', (req, res) => {
+    fakeServer.get('/plugins/:id/config', (req, res) => {
       const plugin = plugins.get(req.params.id)
       if (!plugin) {
         res.sendStatus(404)
@@ -42,12 +42,12 @@ describe('plugins with the same settings on every server', () => {
       }
       res.json(plugin)
     })
-    app.post('/plugins/:id/config', (req, res) => {
+    fakeServer.post('/plugins/:id/config', (req, res) => {
       posts.push({ id: req.params.id, body: req.body as unknown })
       plugins.set(req.params.id, req.body as PluginState)
       res.json('saved')
     })
-    const server = http.createServer(app)
+    const server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as AddressInfo
     own = { server, url: `http://127.0.0.1:${String(port)}` }
