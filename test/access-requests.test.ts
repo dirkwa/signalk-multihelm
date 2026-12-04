@@ -23,8 +23,8 @@ describe('an access request the server has forgotten', () => {
   let refuseNew = false
 
   beforeAll(async () => {
-    const app = express()
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       if (refuseNew) {
         res.sendStatus(403)
         return
@@ -33,7 +33,7 @@ describe('an access request the server has forgotten', () => {
       known.add(href)
       res.status(202).json({ state: 'PENDING', href })
     })
-    app.get('/signalk/v1/requests/:id', (req, res) => {
+    fakeServer.get('/signalk/v1/requests/:id', (req, res) => {
       if (req.params.id === 'refused') {
         res.json({ state: 'COMPLETED', accessRequest: { permission: 'DENIED' } })
       } else if (known.has(req.path)) {
@@ -46,7 +46,7 @@ describe('an access request the server has forgotten', () => {
         res.status(500).type('text/plain').send('Unable to check request: not found')
       }
     })
-    server = http.createServer(app)
+    server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
   })
@@ -216,11 +216,11 @@ describe('a server that cannot be asked for access', () => {
       state: 'failing',
       error: expect.stringContaining('ECONNREFUSED') as unknown
     })
-    const app = express()
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       res.status(202).json({ state: 'PENDING', href: '/signalk/v1/requests/1' })
     })
-    const server = http.createServer(app)
+    const server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     ownUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
     try {

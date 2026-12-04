@@ -125,15 +125,15 @@ describe("the master's alarms on another server", () => {
   let url = ''
 
   beforeAll(async () => {
-    const app = express()
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       accessAsked()
       void (accessGate ?? Promise.resolve()).then(() => res.sendStatus(404))
     })
-    app.get(NOTIFICATIONS_PATH, (_req, res) => {
+    fakeServer.get(NOTIFICATIONS_PATH, (_req, res) => {
       res.json(listing(master))
     })
-    app.post(`${NOTIFICATIONS_PATH}/:id/:action`, (req, res) => {
+    fakeServer.post(`${NOTIFICATIONS_PATH}/:id/:action`, (req, res) => {
       const alarm = master.get(req.params.id)
       if (!alarm) {
         res.sendStatus(404)
@@ -152,7 +152,7 @@ describe("the master's alarms on another server", () => {
       }
       res.json({ state: 'COMPLETED', statusCode: 200 })
     })
-    server = http.createServer(app)
+    server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
   })

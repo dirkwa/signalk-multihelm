@@ -49,13 +49,13 @@ async function courseServer(): Promise<Server> {
     accessRequests: 0,
     close: () => undefined
   }
-  const app = express()
-  app.use(express.json())
-  app.post('/signalk/v1/access/requests', (_req, res) => {
+  const fakeServer = express()
+  fakeServer.use(express.json())
+  fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
     server.accessRequests++
     res.sendStatus(404)
   })
-  app.use(COURSE_PATH, (req, res, next) => {
+  fakeServer.use(COURSE_PATH, (req, res, next) => {
     const fail = server.failNext
     if (fail && fail.request === `${req.method} ${req.path}`) {
       server.failNext = null
@@ -64,10 +64,10 @@ async function courseServer(): Promise<Server> {
     }
     next()
   })
-  app.get(COURSE_PATH, (_req, res) => {
+  fakeServer.get(COURSE_PATH, (_req, res) => {
     res.json(server.course)
   })
-  app.use(COURSE_PATH, (req, res) => {
+  fakeServer.use(COURSE_PATH, (req, res) => {
     server.writes.push(`${req.method} ${req.path}`)
     const body = (req.body ?? {}) as Record<string, unknown>
     const circle = typeof body.arrivalCircle === 'number' ? body.arrivalCircle : undefined
@@ -97,7 +97,7 @@ async function courseServer(): Promise<Server> {
     }
     res.json({ state: 'COMPLETED', statusCode: 200 })
   })
-  const http_ = http.createServer(app)
+  const http_ = http.createServer(fakeServer)
   await new Promise<void>((resolve) => http_.listen(0, '127.0.0.1', resolve))
   const { port } = http_.address() as AddressInfo
   server.url = `http://127.0.0.1:${String(port)}`

@@ -38,9 +38,9 @@ describe("the master's autopilot on another server", () => {
   let master: { server: http.Server; url: string }
 
   beforeAll(async () => {
-    const app = express()
-    app.use(express.json())
-    app.post('/signalk/v1/access/requests', (_req, res) => {
+    const fakeServer = express()
+    fakeServer.use(express.json())
+    fakeServer.post('/signalk/v1/access/requests', (_req, res) => {
       if (!security) {
         res.sendStatus(404)
         return
@@ -51,13 +51,13 @@ describe("the master's autopilot on another server", () => {
         20
       )
     })
-    app.post('/slow/signalk/v1/access/requests', (_req, res) => {
+    fakeServer.post('/slow/signalk/v1/access/requests', (_req, res) => {
       void slowAnswer.then(() => res.status(202).json({ state: 'PENDING', href: '/r/9' }))
     })
-    app.get(`/slow${AUTOPILOTS_PATH}`, (_req, res) => {
+    fakeServer.get(`/slow${AUTOPILOTS_PATH}`, (_req, res) => {
       void slowAnswer.then(() => res.json({ raymarine: { provider: 'raymarine-autopilot' } }))
     })
-    app.get('/signalk/v1/requests/7', (_req, res) => {
+    fakeServer.get('/signalk/v1/requests/7', (_req, res) => {
       res.json(
         approval === 'PENDING'
           ? { state: 'PENDING', href: '/signalk/v1/requests/7' }
@@ -66,10 +66,10 @@ describe("the master's autopilot on another server", () => {
             : { state: 'COMPLETED', accessRequest: { permission: 'DENIED' } }
       )
     })
-    app.get(AUTOPILOTS_PATH, (_req, res) => {
+    fakeServer.get(AUTOPILOTS_PATH, (_req, res) => {
       res.json({ raymarine: { provider: 'raymarine-autopilot', isDefault: true } })
     })
-    app.get(`${AUTOPILOTS_PATH}/:id`, (_req, res) => {
+    fakeServer.get(`${AUTOPILOTS_PATH}/:id`, (_req, res) => {
       res.json({
         options: { states: [], modes: ['compass'], actions: [{ id: 'tack', available: true }] },
         target: 0.5,
@@ -78,10 +78,10 @@ describe("the master's autopilot on another server", () => {
         engaged: state === 'auto'
       })
     })
-    app.get(`${AUTOPILOTS_PATH}/:id/state`, (_req, res) => {
+    fakeServer.get(`${AUTOPILOTS_PATH}/:id/state`, (_req, res) => {
       res.json({ value: state })
     })
-    app.use(AUTOPILOTS_PATH, (req, res) => {
+    fakeServer.use(AUTOPILOTS_PATH, (req, res) => {
       commands.push({
         method: req.method,
         url: req.url,
@@ -97,7 +97,7 @@ describe("the master's autopilot on another server", () => {
       }
       res.json({ state: 'COMPLETED', statusCode: 200 })
     })
-    const server = http.createServer(app)
+    const server = http.createServer(fakeServer)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as AddressInfo
     master = { server, url: `http://127.0.0.1:${String(port)}` }
