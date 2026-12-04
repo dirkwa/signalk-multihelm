@@ -6,10 +6,6 @@ on:
   # Run by hand to refresh the release PR, e.g. after relabelling merged PRs.
   workflow_dispatch:
 
-concurrency:
-  group: release-please
-  cancel-in-progress: false
-
 permissions: {}
 
 jobs:
@@ -35,6 +31,14 @@ jobs:
   release-please:
     needs: gate
     if: ${{ needs.gate.outputs.releasable == 'true' }}
+    # One run at a time, set on this job rather than the workflow: the queue
+    # holds a single pending run, and a push the gate turns away must not
+    # take that place from a releasable one. A newer releasable run replacing
+    # an older one loses nothing, as release-please reads the whole range
+    # since the last release.
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
