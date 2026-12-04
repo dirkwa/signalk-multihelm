@@ -39,6 +39,7 @@
   "signalk-plugin-enabled-by-default": true,
   "files": [
     "plugin/**/*",
+    "icon.svg",
     "public/**/*",
     "docs/screenshots/*.png"
   ],
