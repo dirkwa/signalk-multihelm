@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@3b368f0a1aad99b303ce4ad018264716f9a12110 # master
+    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@a87fe1e6fb2c2318c99919559564823f04a9b93e # master
     with:
       node-versions: '["24", "26"]'
       enable-signalk-integration: true
